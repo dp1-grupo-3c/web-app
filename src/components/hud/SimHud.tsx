@@ -90,8 +90,9 @@ function SpeedControl({ pace, onPace }: { pace: SimPace; onPace: (change: PaceCh
   };
   const options: (number | null)[] = [...SIMULATION_SPEEDS, null];
   const real = pace.realSpeed;
-  // Solo se avisa cuando la diferencia se nota: la medición oscila un poco.
-  const limited = real != null && (pace.multiplier == null || real < pace.multiplier * 0.85);
+  // Solo se avisa con una velocidad elegida mayor que x2 y la real claramente por debajo: a x1 y x2
+  // la real queda un poco bajo lo elegido por el tiempo de cada planificación, y en Máx. no hay meta.
+  const limited = real != null && pace.multiplier != null && pace.multiplier > 2 && real < pace.multiplier * 0.75;
   return (
     <div className="flex flex-col gap-1">
       <span className="text-xs whitespace-nowrap text-n500">Velocidad de la simulación</span>
@@ -132,7 +133,7 @@ function SpeedControl({ pace, onPace }: { pace: SimPace; onPace: (change: PaceCh
         title={limited ? `Cada planificación conserva al menos ${ACCELERATED_PLANNING_FLOOR_S} s para no provocar un colapso, así que la simulación no puede ir más rápido.` : undefined}
         aria-live="polite"
       >
-        {pace.paused ? "En pausa" : real == null ? " " : `Real: x${real.toLocaleString("es-PE", { maximumFractionDigits: 1 })}${limited ? " · limitada por el planificador" : ""}`}
+        {pace.paused ? "En pausa" : real == null ? "Real: midiendo…" : `Real: x${real.toLocaleString("es-PE", { maximumFractionDigits: 1 })}${limited ? " · limitada por el planificador" : ""}`}
       </span>
     </div>
   );

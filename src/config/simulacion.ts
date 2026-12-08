@@ -137,6 +137,19 @@ export const BURST_GAP_MS = 50;
 export const PLAYBACK_CONTROL = { gain: 0.5, shrinkMin: 0.75, stretchMax: 1.5 } as const;
 
 /**
+ * Objetivo de la cola según la velocidad: el planificador detiene el envío de
+ * fotos mientras busca (≈4,5 s a x1; 2 s o algo más desde x2). La cola guarda
+ * fotos para cubrir 1,25 veces el hueco más largo medido entre llegadas, con
+ * BUFFER_SIZE como mínimo y este tope, para no alejar demasiado la vista del servidor.
+ */
+export const BUFFER_TARGET_MAX = 16;
+export const BUFFER_GAP_COVERAGE = 1.25;
+
+/** La velocidad real se promedia en esta ventana del servidor y se informa desde este lapso. */
+export const REAL_SPEED_WINDOW_MS = 30_000;
+export const REAL_SPEED_MIN_SPAN_MS = 10_000;
+
+/**
  * Velocidad de "alcance" tras registrar un cambio (avería) hasta mostrar el
  * minuto en que el servidor lo aplicó; también al vaciar una corrida terminada.
  */

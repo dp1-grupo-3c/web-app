@@ -20,6 +20,10 @@ import {
   BUFFER_FILL_TIMEOUT_MS,
   BUFFER_SIZE,
   BURST_GAP_MS,
+  BUFFER_GAP_COVERAGE,
+  BUFFER_TARGET_MAX,
+  REAL_SPEED_MIN_SPAN_MS,
+  REAL_SPEED_WINDOW_MS,
   CATCHUP_RATE,
   COLLAPSE_SNAPSHOT_MINUTES,
   DEFAULT_BUFFER_VARIANT,
@@ -185,6 +189,10 @@ const pbConfig = (): playback.PlaybackConfig => ({
   rateWindow: PLAYBACK_RATE_WINDOW,
   fallbackMsPerMinute: FALLBACK_MS_PER_SIM_MINUTE,
   burstGapMs: BURST_GAP_MS,
+  targetMax: BUFFER_TARGET_MAX,
+  gapCoverage: BUFFER_GAP_COVERAGE,
+  speedWindowMs: REAL_SPEED_WINDOW_MS,
+  speedMinSpanMs: REAL_SPEED_MIN_SPAN_MS,
 });
 
 /**
@@ -196,7 +204,9 @@ function seguirRitmo(antes: ResumenCorrida | null | undefined, ahora: ResumenCor
   if (ahora.pausada !== antes.pausada) pb = ahora.pausada ? playback.pause(pb, Date.now()) : playback.resume(pb, Date.now());
   const de = antes.multiplicador, a = ahora.multiplicador;
   if (de === undefined || a === undefined || de === a) return;
-  pb = playback.rebaseRate(pb, pbConfig(), de != null && a != null ? a / de : null);
+  // Lo que el servidor generó hasta el minuto del cambio (más una foto en tránsito) iba con la velocidad anterior.
+  const desde = ahora.minutoSimulado + (ahora.minutosEntreFotografias ?? 0);
+  pb = playback.rebaseRate(pb, pbConfig(), de != null && a != null ? a / de : null, Date.now(), desde);
 }
 
 function reiniciarReproduccion(id: string | null) {
@@ -218,7 +228,7 @@ function publicarReproduccion() {
     duracionMs: pb.durationMs,
     fase: pb.phase === "idle" ? "inactiva" : pb.phase === "filling" ? "llenando" : "reproduciendo",
     enCola: pb.queue.length,
-    objetivo: cfg.target,
+    objetivo: playback.targetFrames(pb, cfg),
     variante,
     retrasoMs: playback.expectedLagMs(pb, cfg),
     pausada: pb.pausedAt != null,
@@ -234,8 +244,8 @@ function publicarReproduccion() {
 /** Minutos simulados por minuto real que logra el servidor, en veces K; null sin medición propia. */
 function velocidadReal(cfg: playback.PlaybackConfig): number | null {
   const k = state.estado.corrida?.factorAceleracion;
-  if (!k || pb.phase !== "playing" || pb.history.length < 3) return null;
-  return 60_000 / playback.msPerMinute(pb, cfg) / k;
+  const ms = playback.realMsPerMinute(pb, cfg);
+  return k && ms ? 60_000 / ms / k : null;
 }
 
 function registrarRecorridos(foto: InstantaneaSimulacion): TripLog {
