@@ -34,6 +34,7 @@ import { DEFAULT_TRAFFIC_LIGHT, PANEL_WIDTH } from "@/lib/constants";
 import { esFinal } from "@/lib/backend/estado";
 import { DEFAULT_START_TIME, FLEET_DEFAULTS } from "@/config/simulacion";
 import { cancelSimulation, forgetSimulation, saveFleet, startSimulation } from "@/lib/data/actions";
+import { cargarMundo } from "@/lib/data/mundo";
 import { TIPO_POR_MODO } from "@/lib/data/adapters";
 import { useActiveRun, useBreakdowns, useBufferVariant, useFleetSettings, useMapSnapshot, useMetrics, useOrdersWithDestinations, usePlayback, useRunSettings, useSavedTrafficLight, useServerBreakdowns, useSimulationFeed, useVehiclePlates } from "@/lib/data/hooks";
 import { toISODate } from "@/lib/format";
@@ -161,6 +162,8 @@ export function SimulationScreen({ mode }: { mode: SimulationMode }) {
     const res = await startSimulation({ mode, startDate, trafficLight, settings: chosen, fleet: chosenFleet });
     setStarting(false);
     if (!res.ok) return toast.error(res.message);
+    // Un mapa guardado durante una operación diaria rige desde esta corrida.
+    void cargarMundo();
     setPanel(null);
   };
   const confirmCancel = async () => {

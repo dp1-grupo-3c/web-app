@@ -9,14 +9,16 @@ import { PanelSection } from "@/components/workspace/SidePanel";
 import { cn } from "@/lib/cn";
 import { clearMapPick, setMapPick, useMapPick } from "@/lib/map-pick";
 import { obtenerMundoPorDefecto } from "@/lib/backend/api";
-import type { VistaMundo } from "@/lib/backend/types";
+import { EJECUCION_OPERACION, type VistaMundo } from "@/lib/backend/types";
 import { useMundo } from "@/lib/data/hooks";
 import { cargarMundo, guardarMundo } from "@/lib/data/mundo";
 import { validateWorld, worldDraft, worldRequest, type WorldDraft } from "@/lib/validation";
 
 /**
  * Tamaño del mapa y ubicación y capacidad de los almacenes. Se bloquea con una
- * corrida activa: el mapa define los nodos que esa corrida está usando.
+ * simulación activa: el mapa define los nodos que esa corrida está usando.
+ * Durante la operación diaria se puede guardar, pero el cambio queda pendiente
+ * hasta la próxima ejecución.
  */
 export function WorldEditor({ locked, part }: { locked: boolean; part: "mapa" | "almacenes" }) {
   const { vista } = useMundo();
@@ -24,15 +26,23 @@ export function WorldEditor({ locked, part }: { locked: boolean; part: "mapa" | 
   // Cada vez que se abre: otra sesión pudo cambiarlo o iniciar una corrida.
   useEffect(() => { void cargarMundo(); }, []);
   if (!vista) return null;
+  const duringOps = vista.ejecucionActiva === EJECUCION_OPERACION;
   return (
     <>
-      <Form key={vista.version} vista={vista} part={part} locked={locked || !!vista.ejecucionActiva} onSaved={setSavedVersion} />
-      {savedVersion === vista.version && <Alert tone="ok" className="text-[13px]">Cambios guardados. Rigen desde la siguiente corrida.</Alert>}
+      {vista.pendiente && (
+        <Alert tone="warn" className="text-[13px]">
+          <b>Cambios pendientes.</b> El mapa y los almacenes guardados se aplicarán al iniciar la próxima operación o simulación; la operación en curso sigue con los actuales.
+        </Alert>
+      )}
+      <Form key={vista.version} vista={vista} part={part} locked={locked || (!!vista.ejecucionActiva && !duringOps)} duringOps={duringOps} onSaved={setSavedVersion} />
+      {savedVersion === vista.version && (
+        <Alert tone="ok" className="text-[13px]">{vista.pendiente ? "Cambios guardados para la próxima operación." : "Cambios guardados. Rigen desde la siguiente corrida."}</Alert>
+      )}
     </>
   );
 }
 
-function Form({ vista, part, locked, onSaved }: { vista: VistaMundo; part: "mapa" | "almacenes"; locked: boolean; onSaved: (version: number) => void }) {
+function Form({ vista, part, locked, duringOps, onSaved }: { vista: VistaMundo; part: "mapa" | "almacenes"; locked: boolean; duringOps: boolean; onSaved: (version: number) => void }) {
   const [draft, setDraft] = useState<WorldDraft>(() => worldDraft(vista));
   const [busy, setBusy] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
@@ -69,8 +79,10 @@ function Form({ vista, part, locked, onSaved }: { vista: VistaMundo; part: "mapa
   return (
     <PanelSection title={part === "mapa" ? "Dimensiones del mapa" : "Ubicación de almacenes"} icon={part === "mapa" ? <MapIcon className="size-[18px]" aria-hidden /> : <Warehouse className="size-[18px]" aria-hidden />}>
       {locked
-        ? <Alert tone="info" className="text-[13px]">Hay una corrida activa: el mapa y los almacenes se pueden editar cuando termine.</Alert>
-        : <p className="text-xs leading-snug text-n500">Rige desde la siguiente corrida. Si achicas el mapa, los pedidos o bloqueos que queden fuera harán que el servidor rechace el inicio.</p>}
+        ? <Alert tone="info" className="text-[13px]">Hay una simulación en curso: el mapa y los almacenes se pueden editar cuando termine.</Alert>
+        : duringOps
+          ? <Alert tone="info" className="text-[13px]">La operación está en curso. Puedes guardar cambios, pero no se aplican en vivo: rigen al iniciar la próxima operación o simulación.</Alert>
+          : <p className="text-xs leading-snug text-n500">Rige desde la siguiente corrida. Si achicas el mapa, los pedidos o bloqueos que queden fuera harán que el servidor rechace el inicio.</p>}
       {part === "mapa" && <div className="grid grid-cols-2 gap-3">
         <Field label="Largo (km, eje X)" htmlFor="w-width" error={errors.width}>
           <NumberInput id="w-width" value={draft.width} min={1} disabled={locked} error={!!errors.width} onValueChange={(width) => change({ width })} />

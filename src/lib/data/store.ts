@@ -38,7 +38,7 @@ import { filaPedidoToFirstLate, fleetToFlotaBody, TIPO_POR_KIND, TIPO_POR_MODO, 
 import { SIMULATION_DAYS_5D } from "@/lib/constants";
 import { changedBreakdownRequests, runStartFields } from "@/lib/sim-settings";
 import { addDays, parseISODate, toISODate } from "@/lib/format";
-import type { FirstLateOrder, FleetCount, FleetSettings, SimSettings, SimulationMode, TrafficLight, VehicleKind } from "@/lib/types";
+import type { BreakdownDurations, FirstLateOrder, FleetCount, FleetSettings, SimSettings, SimulationMode, TrafficLight, VehicleKind } from "@/lib/types";
 
 type Result<T = undefined> = { ok: true; data?: T } | { ok: false; message: string };
 
@@ -476,6 +476,16 @@ export async function cargarAveriasMasivo(archivo: File): Promise<Result<{ regis
  * (existe); las cantidades, el endpoint propuesto PUT /parametros/flota
  * (TODO backend, ver api.cambiarFlota). Solo se envía lo que cambió.
  */
+/** Solo envía los tipos de avería que cambian respecto de lo vigente en el servidor. */
+export async function guardarAverias(d: BreakdownDurations): Promise<Result> {
+  try {
+    for (const s of changedBreakdownRequests(d, state.parametros?.averias)) set({ parametros: await api.cambiarAverias(s) });
+    return { ok: true };
+  } catch (e) {
+    return { ok: false, message: msg(e) };
+  }
+}
+
 export async function guardarFlota(next: FleetSettings, prev: FleetSettings): Promise<Result> {
   const kinds = Object.keys(TIPO_POR_KIND) as VehicleKind[];
   const speeds = kinds.filter((k) => next[k].speed !== prev[k].speed);

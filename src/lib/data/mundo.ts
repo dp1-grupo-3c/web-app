@@ -1,6 +1,7 @@
 /**
  * Parámetros del mundo (/api/parametros/mundo): tamaño del mapa y red de
- * almacenes. Solo se editan sin corridas activas y rigen desde la siguiente.
+ * almacenes. Se editan sin simulaciones activas y rigen desde la siguiente
+ * ejecución; durante la operación diaria el cambio queda pendiente.
  * GRID es global porque la geometría del mapa y los formularios la leen sin
  * pasar por React: al cambiarla se avisa a quienes dibujan el mapa.
  */
@@ -30,8 +31,11 @@ export const getSnapshot = (): StoreMundo => state;
 export const getServerSnapshot = (): StoreMundo => inicial;
 
 function aplicar(vista: VistaMundo) {
-  GRID.width = vista.mapa.largoKm;
-  GRID.height = vista.mapa.anchoKm;
+  // Un cambio pendiente aún no rige: el mapa sigue con el tamaño de la operación en curso.
+  if (!vista.pendiente) {
+    GRID.width = vista.mapa.largoKm;
+    GRID.height = vista.mapa.anchoKm;
+  }
   state = { vista };
   listeners.forEach((l) => l());
 }

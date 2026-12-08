@@ -16,8 +16,9 @@ import * as api from "@/lib/backend/api";
 import { ErrorServicio } from "@/lib/backend/api";
 import { abrirCanalOperacion, type EstadoCanal } from "@/lib/backend/canal";
 import type { ResultadoComando, SolicitudPedidoOperacion, VistaAlmacen, VistaOperacion } from "@/lib/backend/types";
-import { PRIORIDAD_POR_CODIGO, TIPO_POR_KIND, trafficLightToSemaforoBody } from "@/lib/data/adapters";
-import type { Coord, PriorityCode, TrafficLight, VehicleKind } from "@/lib/types";
+import { PRIORIDAD_POR_CODIGO, TIPO_POR_KIND } from "@/lib/data/adapters";
+import { semaforoOperacion } from "@/lib/operation-semaphore";
+import type { Coord, PercentBands, PriorityCode, VehicleKind } from "@/lib/types";
 
 type Result<T = undefined> = { ok: true; data?: T } | { ok: false; message: string };
 
@@ -217,10 +218,13 @@ export async function registrarAveria(placa: string, tipo: 1 | 2 | 3): Promise<R
   return r.ok ? { ok: true } : r;
 }
 
-/** Umbrales propios de la operación; no cambia los parámetros globales de simulación. */
-export async function guardarSemaforo(t: TrafficLight): Promise<Result> {
-  const { ambar, verde } = trafficLightToSemaforoBody(t);
-  const r = await enviarComando((id, solicitudId) => api.parametrosOperacion(id, { solicitudId, ambar, verde }));
+/**
+ * Umbrales propios de la operación (almacenes y ocupación de la flota); no
+ * cambia los parámetros globales de simulación. Ver src/lib/operation-semaphore.ts.
+ */
+export async function guardarSemaforo(warehouseFill: PercentBands): Promise<Result> {
+  const umbrales = semaforoOperacion(warehouseFill);
+  const r = await enviarComando((id, solicitudId) => api.parametrosOperacion(id, { solicitudId, ...umbrales }));
   return r.ok ? { ok: true } : r;
 }
 

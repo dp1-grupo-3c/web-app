@@ -166,10 +166,12 @@ test("el semáforo se guarda en los parámetros de la operación, no en los glob
   let cuerpo, globales = 0;
   api.cambiarSemaforo = async () => { globales++; };
   api.parametrosOperacion = async (_id, s) => { cuerpo = s; return { comandoId: s.solicitudId, estado: "APLICADO" }; };
-  const result = await actions.saveOperationTrafficLight({ redTo: 300, amberFrom: 300, amberTo: 600, greenFrom: 600 });
+  const result = await actions.saveOperationBands({ low: 30, high: 60 });
   assert.equal(result.ok, true);
   assert.equal(cuerpo.ambar, 300);
   assert.equal(cuerpo.verde, 600);
+  assert.equal(cuerpo.ocupacionAmbar, 25);
+  assert.equal(cuerpo.ocupacionRojo, 75);
   assert.equal(globales, 0);
 });
 

@@ -12,7 +12,7 @@
 import * as clientes from "@/lib/data/clientes";
 import * as operacion from "@/lib/data/operacion";
 import * as store from "@/lib/data/store";
-import type { BreakdownType, Client, Coord, FleetSettings, PriorityCode, SimSettings, SimulationMode, TrafficLight } from "@/lib/types";
+import type { BreakdownDurations, BreakdownType, Client, Coord, FleetSettings, PercentBands, PriorityCode, SimSettings, SimulationMode, TrafficLight } from "@/lib/types";
 
 export type ActionResult<T = undefined> = { ok: true; data?: T } | { ok: false; message: string };
 
@@ -62,7 +62,11 @@ export const registerOrder = (input: NewOrderInput): Promise<ActionResult<{ orde
 
 export const registerOperationBreakdown = (input: NewBreakdownInput) => operacion.registrarAveria(input.plate, BREAKDOWN_TIPO[input.type]);
 
-export const saveOperationTrafficLight = (value: TrafficLight) => operacion.guardarSemaforo(value);
+/** Semáforo de almacenes (y el fijo de la flota) de la operación en curso. */
+export const saveOperationBands = (warehouseFill: PercentBands) => operacion.guardarSemaforo(warehouseFill);
+
+/** Duración de las averías: rige para las siguientes en todo el servidor, también en la operación en curso. */
+export const saveBreakdownDurations = (value: BreakdownDurations) => store.guardarAverias(value);
 
 // ---- Clientes ------------------------------------------------------------------
 

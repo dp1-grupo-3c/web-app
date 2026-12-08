@@ -6,10 +6,10 @@ type Audience = "operador" | "cliente" | "simulacion";
 
 const ITEMS: Record<Audience, [LucideIcon, string, string][]> = {
   operador: [
-    [Settings, "Configurar", "Antes de iniciar, ajusta la flota y el semáforo (%) e inicia la operación; el semáforo se puede cambiar en curso."],
-    [Database, "Datos", "Revisa los archivos del servidor y sube flota, bloqueos o mantenimiento."],
+    [Settings, "Configurar", "Ajusta flota, semáforo, averías y mapa, e inicia la operación. En curso, velocidad, semáforo y averías rigen al momento; cantidad de vehículos y mapa, desde la próxima operación."],
+    [Database, "Datos", "Revisa los archivos del servidor y sube flota, bloqueos o mantenimiento. En curso, los bloqueos y el mantenimiento rigen al momento."],
     [Truck, "Vehículos", "Ocupación, carga y avance de cada vehículo (con la operación en curso)."],
-    [Warehouse, "Almacenes", "Stock y ocupación de cada almacén; sin operación en curso, edita el mapa y los almacenes."],
+    [Warehouse, "Almacenes", "Stock y ocupación de cada almacén; edita su ubicación y capacidad (en curso, rige desde la próxima operación)."],
     [Activity, "Métricas", "Revisa tiempos de entrega, costos y ocupación del día."],
     [Users, "Clientes", "Registra personas naturales (DNI) y empresas (RUC)."],
     [Package, "Pedidos", "Registra pedidos con el DNI o RUC del cliente y busca los activos."],

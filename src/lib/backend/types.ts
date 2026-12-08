@@ -307,9 +307,14 @@ export interface VistaMundo {
   version: number;
   mapa: { largoKm: number; anchoKm: number };
   almacenes: AlmacenMundo[];
-  /** Tipo de la ejecución en curso, que impide editar. */
+  /** Tipo de la ejecución en curso: una simulación impide editar; la operación diaria deja el cambio pendiente. */
   ejecucionActiva: string | null;
+  /** Hay un cambio guardado que rige desde la próxima ejecución. */
+  pendiente?: boolean;
 }
+
+/** Valor de `ejecucionActiva` mientras corre la operación diaria. */
+export const EJECUCION_OPERACION = "operaciones diarias";
 
 export interface SolicitudMundo {
   mapa: { largoKm: number; anchoKm: number };
@@ -451,6 +456,8 @@ export interface ParametrosOperacionInstantanea {
   minutosTrasvase: number;
   umbralSemaforoAmbar: number;
   umbralSemaforoVerde: number;
+  umbralOcupacionAmbar?: number;
+  umbralOcupacionRojo?: number;
   version: number;
 }
 
@@ -550,6 +557,9 @@ export interface SolicitudParametrosOperacion {
   velocidades?: Partial<Record<TipoUnidad, number>>;
   ambar?: number;
   verde?: number;
+  /** Ocupación de la flota en %: ámbar y rojo desde estos valores; van juntos. */
+  ocupacionAmbar?: number;
+  ocupacionRojo?: number;
 }
 
 // ---- Clientes (/api/clientes) ----------------------------------------------

@@ -14,7 +14,7 @@ import { LegendPanel } from "@/components/panels/LegendPanel";
 import { MetricsPanel } from "@/components/panels/MetricsPanel";
 import { OccupancyMetrics } from "@/components/panels/OccupancyMetrics";
 import { SectionsPanel } from "@/components/panels/SectionsPanel";
-import { OpsConfigPanel, type OpsConfigTab } from "@/components/panels/OpsConfigPanel";
+import { OpsConfigPanel, type ApplyNotice, type OpsConfigTab } from "@/components/panels/OpsConfigPanel";
 import { draftForClient, EMPTY_DRAFT, OrdersPanel, type OrdersTab } from "@/components/panels/OrdersPanel";
 import { useOperacionBands } from "@/components/panels/TrafficLight";
 import { VehiclesPanel } from "@/components/panels/VehiclesPanel";
@@ -27,7 +27,9 @@ import { DESKTOP_QUERY, TABLET_QUERY, useMediaQuery } from "@/components/workspa
 import { Workspace } from "@/components/workspace/Workspace";
 import { FLEET_DEFAULTS } from "@/config/simulacion";
 import { PANEL_WIDTH } from "@/lib/constants";
-import { saveFleet, saveOperationSpeeds, startOperation } from "@/lib/data/actions";
+import { saveBreakdownDurations, saveFleet, saveOperationBands, saveOperationSpeeds, startOperation } from "@/lib/data/actions";
+import { cargarMundo } from "@/lib/data/mundo";
+import { semaforoAplicado } from "@/lib/operation-semaphore";
 import {
   useActiveRun,
   useFleetSettings,
@@ -43,9 +45,10 @@ import {
   useOperacionOrders,
   useOperacionPlates,
   useOperacionTrafficLight,
+  useServerBreakdowns,
 } from "@/lib/data/hooks";
 import { kindForDocument } from "@/lib/documento";
-import { defaultSimSettings } from "@/lib/sim-settings";
+import { defaultBreakdownDurations, defaultSimSettings, validateBreakdownDurations } from "@/lib/sim-settings";
 import type { Client, DataScope, EntityRef, FleetSettings, MapFilter, VehicleKind } from "@/lib/types";
 import { WAITING_MESSAGE, highlightFor } from "./shared";
 import { usePinnedOrder } from "./usePinnedOrder";
@@ -57,7 +60,7 @@ type Panel = (typeof PANELS)[number];
 /** Paneles disponibles antes de iniciar la operación. */
 const IDLE_PANELS: Panel[] = ["menu", "config", "almacenes", "datos", "ayuda", "leyenda"];
 const DESCRIPTIONS: Partial<Record<Panel, string>> = {
-  config: "Flota, semáforos y mapa de la operación.",
+  config: "Flota, semáforos, averías y mapa de la operación.",
   vehiculos: "Ocupación, carga y avance de cada vehículo.",
   almacenes: "Stock, ocupación, ubicación y capacidad de cada almacén.",
   metricas: "Indicadores acumulados de la operación.",
@@ -98,6 +101,18 @@ export function DailyOperationsScreen() {
   const { bands, applied, setBands } = useOperacionBands();
   // Los listados reciben la configuración completa; solo usan los semáforos en %.
   const settings = useMemo(() => ({ ...defaultSimSettings(), ...applied }), [applied]);
+  const bandsOnServer = semaforoAplicado(vista?.parametros, applied.warehouseFill);
+  const [bandsNotice, setBandsNotice] = useState<ApplyNotice>(null);
+  // Las averías arrancan con lo vigente en el servidor; un cambio allí reemplaza el borrador.
+  const serverBreakdowns = useServerBreakdowns();
+  const [durations, setDurations] = useState(defaultBreakdownDurations);
+  const [seenBreakdowns, setSeenBreakdowns] = useState("null");
+  const breakdownsKey = JSON.stringify(serverBreakdowns);
+  if (serverBreakdowns && breakdownsKey !== seenBreakdowns) {
+    setSeenBreakdowns(breakdownsKey);
+    setDurations(serverBreakdowns);
+  }
+  const [breakdownsNotice, setBreakdownsNotice] = useState<ApplyNotice>(null);
 
   const [configTab, setConfigTab] = useState<OpsConfigTab>("flota");
   // Cada operación nueva parte de la flota por defecto (config/simulacion.ts).
@@ -142,14 +157,27 @@ export function DailyOperationsScreen() {
         return toast.error(saved.message);
       }
     }
+    // Las averías son globales: rigen desde la primera avería de la operación.
+    if (!validateBreakdownDurations(durations)) {
+      const saved = await saveBreakdownDurations(durations);
+      if (!saved.ok) {
+        setStarting(false);
+        setConfigTab("averias");
+        return toast.error(`No se guardaron las duraciones de avería: ${saved.message}`);
+      }
+    }
     const res = await startOperation();
     if (!res.ok) {
       setStarting(false);
       return toast.error(res.message);
     }
+    // Un mapa guardado durante la operación anterior rige desde esta.
+    void cargarMundo();
     const speeds = await saveOperationSpeeds(Object.fromEntries(KINDS.map((k) => [k, chosen[k].speed])) as Record<VehicleKind, number>);
+    const semaforo = await saveOperationBands(applied.warehouseFill);
     setStarting(false);
     if (!speeds.ok) toast.error(`La operación inició, pero no se aplicaron las velocidades: ${speeds.message}`);
+    if (!semaforo.ok) toast.error(`La operación inició, pero no se aplicó el semáforo: ${semaforo.message}`);
     setFleetDraft(toFleetDraft(FLEET_DEFAULTS));
     setLiveFleet(null);
     setPanel(null);
@@ -221,6 +249,24 @@ export function DailyOperationsScreen() {
     if (res.ok) toast.success("Velocidades guardadas: rigen desde la siguiente planificación.");
     else toast.error(res.message);
   };
+  // La cantidad se guarda en el servidor; la operación en curso conserva su flota.
+  const saveQuantities = async () => {
+    const chosen = parseFleetDraft(shownFleet);
+    const quantities = Object.fromEntries(KINDS.map((k) => [k, { quantity: chosen[k].quantity, speed: serverFleet.value[k].speed }])) as FleetSettings;
+    const res = await saveFleet(quantities, serverFleet.value);
+    if (res.ok) toast.success("Cantidades guardadas: rigen desde la próxima operación.");
+    else toast.error(res.message);
+  };
+  const applyBands = async () => {
+    setBandsNotice(null);
+    const res = await saveOperationBands(applied.warehouseFill);
+    setBandsNotice(res.ok ? { ok: true, text: "Semáforo aplicado." } : { ok: false, text: res.message });
+  };
+  const applyBreakdowns = async () => {
+    setBreakdownsNotice(null);
+    const res = await saveBreakdownDurations(durations);
+    setBreakdownsNotice(res.ok ? { ok: true, text: "Duraciones aplicadas: rigen para las averías que se registren desde ahora." } : { ok: false, text: `No se aplicaron las duraciones: ${res.message}` });
+  };
 
   const panelNode =
     shown === "menu" ? <SectionsPanel items={[...items, ...bottom]} descriptions={DESCRIPTIONS} onPick={open} onClose={close} width={width} />
@@ -233,9 +279,17 @@ export function DailyOperationsScreen() {
         fleet={shownFleet}
         onFleet={running ? setLiveFleet : setFleetDraft}
         onApplySpeeds={running && opsFleet ? applySpeeds : undefined}
+        onSaveQuantities={running && opsFleet ? saveQuantities : undefined}
         fleetErrors={fleetDraftErrors(shownFleet)}
         bands={bands}
-        onBands={setBands}
+        onBands={(b) => { setBands(b); setBandsNotice(null); }}
+        onApplyBands={running ? applyBands : undefined}
+        bandsOnServer={bandsOnServer}
+        bandsNotice={bandsNotice}
+        breakdowns={durations}
+        onBreakdowns={(d) => { setDurations(d); setBreakdownsNotice(null); }}
+        onApplyBreakdowns={running ? applyBreakdowns : undefined}
+        breakdownsNotice={breakdownsNotice}
         starting={starting}
         onStart={start}
         onClose={close}
@@ -246,10 +300,10 @@ export function DailyOperationsScreen() {
       <VehiclesPanel scope={SCOPE} settings={settings} selectedId={selected?.type === "vehicle" ? selected.id : null} onSelect={(id) => setSelected(id ? { type: "vehicle", id } : null)} pinnedId={pinnedVehicle} onPinChange={setPinnedVehicle} onClose={close} width={width} onMapFilter={filterMapVehicles} />
     )
     : shown === "almacenes" ? (
-      <WarehousesPanel scope={SCOPE} settings={settings} selectedId={selectedWarehouse} onSelect={(id) => setSelected(id ? { type: "warehouse", id } : null)} onClose={close} width={width} locked={running || !cargado} onMapFilter={filterMapWarehouses} />
+      <WarehousesPanel scope={SCOPE} settings={settings} selectedId={selectedWarehouse} onSelect={(id) => setSelected(id ? { type: "warehouse", id } : null)} onClose={close} width={width} locked={running || !cargado} editable={cargado} onMapFilter={filterMapWarehouses} />
     )
     : shown === "metricas" ? <MetricsPanel metrics={metrics} simulation={false} onClose={close} width={width} occupancy={<OccupancyMetrics scope={SCOPE} settings={settings} />} />
-    : shown === "datos" ? <DataPanel onClose={close} width={width} locked={running || !cargado || simulationRunning} />
+    : shown === "datos" ? <DataPanel onClose={close} width={width} locked={!cargado || simulationRunning} duringOperation={running} />
     : shown === "clientes" ? (
       <ClientsPanel
         tab={clientTab}

@@ -11,7 +11,7 @@ import { PanelSection, SidePanel } from "@/components/workspace/SidePanel";
 import { MAX_DATA_FILE_MB } from "@/config/simulacion";
 import type { InventarioDatos, VistaRegistroBloqueo } from "@/lib/backend/types";
 import { GRID } from "@/lib/constants";
-import { borrarBloqueo, cargarInventario, editarBloqueo, eliminarArchivo, listarBloqueos, mesValido, reemplazarArchivo, registrarBloqueo, resumenBloqueo, resumenGuardado, subirArchivo, verArchivo, type DataKind } from "@/lib/data/datos";
+import { borrarBloqueo, cargarInventario, cuandoRige, editarBloqueo, eliminarArchivo, listarBloqueos, mesValido, reemplazarArchivo, registrarBloqueo, resumenBloqueo, resumenGuardado, subirArchivo, verArchivo, type DataKind } from "@/lib/data/datos";
 import { formatTimeOfDay, parseTimeOfDay } from "@/lib/sim-settings";
 import { blockageDraft, blockageNodes } from "@/lib/validation";
 
@@ -20,11 +20,12 @@ import { blockageDraft, blockageNodes } from "@/lib/validation";
  * y rige desde la siguiente corrida; un archivo inválido no reemplaza al vigente.
  */
 /**
- * Inventario de archivos y cargas. Los datos solo se cargan antes de los escenarios:
- * con `locked` (hay una corrida u operación en curso) se ven los archivos, pero no se
- * pueden subir ni registrar bloqueos. El servidor también lo rechaza.
+ * Inventario de archivos y cargas. Con `locked` (hay una simulación en curso) se
+ * ven los archivos, pero no se pueden subir ni registrar bloqueos; el servidor
+ * también lo rechaza. Con `duringOperation` se cargan igual: bloqueos y
+ * mantenimiento rigen en vivo, y la flota y las ventas desde la próxima operación.
  */
-export function DataPanel({ onClose, width, locked = false }: { onClose: () => void; width: number; locked?: boolean }) {
+export function DataPanel({ onClose, width, locked = false, duringOperation = false }: { onClose: () => void; width: number; locked?: boolean; duringOperation?: boolean }) {
   const [inventory, setInventory] = useState<InventarioDatos | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   // Bloqueo guardado que se está editando en el formulario, y versión para volver a listar.
@@ -62,7 +63,7 @@ export function DataPanel({ onClose, width, locked = false }: { onClose: () => v
     onReplace: async (ruta, file) => {
       setFileNotice(null);
       const r = await reemplazarArchivo(ruta, file);
-      setFileNotice(r.ok ? { ok: true, text: resumenGuardado(r.data) } : { ok: false, text: r.message });
+      setFileNotice(r.ok ? { ok: true, text: `${resumenGuardado(r.data)} ${cuandoRige(r.data.ruta, duringOperation)}` } : { ok: false, text: r.message });
       if (r.ok) await reload();
     },
     onDelete: (ruta) => { setFileNotice(null); setDeleting(ruta); },
@@ -72,7 +73,7 @@ export function DataPanel({ onClose, width, locked = false }: { onClose: () => v
     setBusyDelete(true);
     const r = await eliminarArchivo(deleting);
     setBusyDelete(false);
-    setFileNotice(r.ok ? { ok: true, text: `Se eliminó ${deleting}. Rige desde la siguiente corrida.` } : { ok: false, text: r.message });
+    setFileNotice(r.ok ? { ok: true, text: `Se eliminó ${deleting}. ${cuandoRige(deleting, duringOperation)}` } : { ok: false, text: r.message });
     setDeleting(null);
     if (r.ok) await reload();
   };
@@ -97,11 +98,13 @@ export function DataPanel({ onClose, width, locked = false }: { onClose: () => v
         {fileNotice && <Alert tone={fileNotice.ok ? "ok" : "crit"} className="text-[13px]">{fileNotice.text}</Alert>}
       </PanelSection>
       {locked ? (
-        <Alert tone="info">Hay un escenario en curso. Los datos solo se pueden cargar antes de comenzar: detén o espera a que termine la corrida para subir archivos o registrar bloqueos.</Alert>
+        <Alert tone="info">Hay una simulación en curso. Los datos solo se pueden cargar antes de comenzarla: cancélala o espera a que termine para subir archivos o registrar bloqueos.</Alert>
       ) : (
         <>
-          <UploadSection onSaved={reload} />
+          {duringOperation && <Alert tone="info">La operación está en curso. Los bloqueos y el mantenimiento que guardes se aplican de inmediato en el mapa; la flota y las ventas, desde la próxima operación.</Alert>}
+          <UploadSection onSaved={reload} duringOperation={duringOperation} />
           <ManualBlockageSection
+            duringOperation={duringOperation}
             key={editing ? `${editing.mes}:${editing.linea}` : "nuevo"}
             editing={editing}
             notice={formNotice}
@@ -236,7 +239,8 @@ function dateTime(date: string, time: string) {
 }
 
 /** Registra un bloqueo sin subir un archivo: se agrega al archivo del mes en el servidor. */
-function ManualBlockageSection({ editing, notice, onCancelEdit, onSaved }: { editing: VistaRegistroBloqueo | null; notice: { ok: boolean; text: string } | null; onCancelEdit: () => void; onSaved: (text: string) => Promise<void> }) {
+function ManualBlockageSection({ editing, notice, onCancelEdit, onSaved, duringOperation }: { editing: VistaRegistroBloqueo | null; notice: { ok: boolean; text: string } | null; onCancelEdit: () => void; onSaved: (text: string) => Promise<void>; duringOperation: boolean }) {
+  const rige = duringOperation ? "rige de inmediato en la operación en curso" : "rige desde la siguiente corrida";
   // Al editar, el formulario arranca con el bloqueo guardado.
   const [draft, setDraft] = useState(() => (editing ? blockageDraft(editing) : EMPTY_BLOCKAGE));
   const [tried, setTried] = useState(false);
@@ -257,7 +261,7 @@ function ManualBlockageSection({ editing, notice, onCancelEdit, onSaved }: { edi
     const solicitud = { nodos: nodes, inicio: start, fin: end };
     const r = editing ? await editarBloqueo(editing, solicitud) : await registrarBloqueo(solicitud);
     setBusy(false);
-    const text = r.ok ? resumenBloqueo(r.data) : r.message;
+    const text = r.ok ? resumenBloqueo(r.data, duringOperation) : r.message;
     setResult({ ok: r.ok, text });
     if (!r.ok) return;
     setDraft(EMPTY_BLOCKAGE);
@@ -268,7 +272,7 @@ function ManualBlockageSection({ editing, notice, onCancelEdit, onSaved }: { edi
   return (
     <PanelSection title={editing ? "Editar un bloqueo" : "Registrar un bloqueo"} icon={<CircleX className="size-[18px]" aria-hidden />}>
       <p className="text-xs leading-snug text-n500">
-        {editing ? `Reemplaza la línea ${editing.linea} de ${editing.archivo}; rige desde la siguiente corrida.` : "Se agrega al archivo de bloqueos del mes y rige desde la siguiente corrida."}
+        {editing ? `Reemplaza la línea ${editing.linea} de ${editing.archivo}; ${rige}.` : `Se agrega al archivo de bloqueos del mes y ${rige}.`}
       </p>
       <Field label="Nodos del tramo" htmlFor="bq-nodes" required error={tried ? nodesError : null} help={`Cada nodo como x,y separados por espacios, por ejemplo 12,20 13,20 13,25. X de 0 a ${GRID.width} e Y de 0 a ${GRID.height}.`}>
         <TextInput id="bq-nodes" value={draft.nodes} error={tried && !!nodesError} onChange={(e) => change({ nodes: e.target.value })} />
@@ -395,7 +399,7 @@ const KINDS: { value: DataKind; label: string; help: string; withMonth?: boolean
 ];
 
 /** Un solo formulario para crear archivos de cualquier tipo; cada fila de la lista reemplaza el suyo. */
-function UploadSection({ onSaved }: { onSaved: () => Promise<void> }) {
+function UploadSection({ onSaved, duringOperation }: { onSaved: () => Promise<void>; duringOperation: boolean }) {
   const [kind, setKind] = useState<DataKind>("ventas");
   const { help, withMonth } = KINDS.find((k) => k.value === kind)!;
   const title = "Nuevo archivo";
@@ -413,7 +417,7 @@ function UploadSection({ onSaved }: { onSaved: () => Promise<void> }) {
     setResult(null);
     const r = await subirArchivo(kind, file, month.trim() || undefined);
     setBusy(false);
-    setResult(r.ok ? { ok: true, text: resumenGuardado(r.data) } : { ok: false, text: r.message });
+    setResult(r.ok ? { ok: true, text: `${resumenGuardado(r.data)} ${cuandoRige(r.data.ruta, duringOperation)}` } : { ok: false, text: r.message });
     if (!r.ok) return;
     setFile(null);
     setMonth("");

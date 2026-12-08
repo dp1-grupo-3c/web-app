@@ -103,13 +103,25 @@ export async function borrarBloqueo(r: VistaRegistroBloqueo): Promise<Result<Arc
 }
 
 /** Mensaje de éxito con los archivos a los que se agregó el bloqueo. */
-export const resumenBloqueo = (archivos: ArchivoGuardado[]) =>
-  `Bloqueo guardado en ${archivos.map((a) => a.ruta).join(" y ")}. Rige desde la siguiente corrida.`;
+export const resumenBloqueo = (archivos: ArchivoGuardado[], duranteOperacion = false) =>
+  `Bloqueo guardado en ${archivos.map((a) => a.ruta).join(" y ")}. ${cuandoRige("bloqueos/", duranteOperacion)}`;
 
 /** Mensaje de éxito con los registros que el servidor validó. */
 export function resumenGuardado(r: ArchivoGuardado) {
   const registros = `${r.registros} ${r.registros === 1 ? "registro validado" : "registros validados"}`;
   return `${registros} en ${r.ruta}${r.reemplazado ? " (reemplazó al archivo anterior)" : ""}.`;
+}
+
+/**
+ * Desde cuándo rige un archivo guardado. Con la operación diaria en curso, los
+ * bloqueos y el mantenimiento se aplican de inmediato; la flota y las ventas,
+ * desde la próxima operación (la operación registra sus pedidos a mano).
+ */
+export function cuandoRige(ruta: string, duranteOperacion: boolean) {
+  if (!duranteOperacion) return "Rige desde la siguiente corrida.";
+  return /^(bloqueos|mantenimiento)\//.test(ruta)
+    ? "Ya rige en la operación en curso."
+    : "Rige desde la próxima operación; la operación en curso no cambia.";
 }
 
 /** Vacío vale (el mes se deduce del nombre del archivo). */

@@ -1,6 +1,6 @@
 "use client";
 
-import { Gauge, Minus, Plus } from "lucide-react";
+import { Gauge, Minus, Plus, Save } from "lucide-react";
 import { VEHICLE_META, VEHICLE_ORDER } from "@/components/domain/vehicle";
 import { Button, IconButton } from "@/components/ui/Button";
 import { Field, TextInput } from "@/components/ui/form";
@@ -57,19 +57,24 @@ function Stepper({ id, value, onChange, step, min, max, minExclusive, decimals, 
  * simulación y, durante la corrida, se muestra en solo lectura con los valores
  * que eligió el usuario.
  */
-export function FleetEditor({ draft, onChange, errors, readOnly, onApplySpeeds }: { draft: FleetDraft; onChange: (d: FleetDraft) => void; errors: FleetErrors; readOnly?: boolean; onApplySpeeds?: () => void }) {
+export function FleetEditor({ draft, onChange, errors, readOnly, onApplySpeeds, onSaveQuantities }: {
+  draft: FleetDraft; onChange: (d: FleetDraft) => void; errors: FleetErrors; readOnly?: boolean; onApplySpeeds?: () => void;
+  /** Operación en curso: guarda la cantidad para la próxima operación (la actual conserva su flota). */
+  onSaveQuantities?: () => void;
+}) {
   const live = readOnly && !!onApplySpeeds;
+  const liveQuantity = readOnly && !!onSaveQuantities;
   const change = (k: VehicleKind, key: Key, v: string) => onChange({ ...draft, [k]: { ...draft[k], [key]: v } });
   return (
     <>
       {VEHICLE_ORDER.map((k) => {
         const { plural, Icon, color } = VEHICLE_META[k];
-        const err = readOnly ? { quantity: null, speed: live ? errors[k].speed : null } : errors[k];
+        const err = readOnly ? { quantity: liveQuantity ? errors[k].quantity : null, speed: live ? errors[k].speed : null } : errors[k];
         return (
           <PanelSection key={k} title={plural} icon={<Icon className="size-[18px]" style={{ color }} aria-hidden />}>
             <div className="grid grid-cols-2 gap-3">
-              <Field label="Cantidad" htmlFor={`f-${k}-q`} required={!readOnly} error={err.quantity}>
-                <Stepper id={`f-${k}-q`} unit="cantidad" disabled={readOnly} value={draft[k].quantity} onChange={(v) => change(k, "quantity", v)} step={FLEET_LIMITS.quantity.step} min={FLEET_LIMITS.quantity.min} max={FLEET_LIMITS.quantity.max} decimals={0} error={!!err.quantity} />
+              <Field label="Cantidad" htmlFor={`f-${k}-q`} required={!readOnly || liveQuantity} error={err.quantity}>
+                <Stepper id={`f-${k}-q`} unit="cantidad" disabled={readOnly && !liveQuantity} value={draft[k].quantity} onChange={(v) => change(k, "quantity", v)} step={FLEET_LIMITS.quantity.step} min={FLEET_LIMITS.quantity.min} max={FLEET_LIMITS.quantity.max} decimals={0} error={!!err.quantity} />
               </Field>
               <Field label="Velocidad (km/h)" htmlFor={`f-${k}-s`} required={!readOnly || live} error={err.speed}>
                 <Stepper id={`f-${k}-s`} unit="velocidad" disabled={readOnly && !live} value={draft[k].speed} onChange={(v) => change(k, "speed", v)} step={FLEET_LIMITS.speed.step} min={FLEET_LIMITS.speed.min} minExclusive={FLEET_LIMITS.speed.minExclusive} max={FLEET_LIMITS.speed.max} decimals={FLEET_LIMITS.speed.decimals} error={!!err.speed} />
@@ -81,6 +86,11 @@ export function FleetEditor({ draft, onChange, errors, readOnly, onApplySpeeds }
       {live && (
         <Button variant="outline" size="sm" icon={<Gauge className="size-4" aria-hidden />} onClick={onApplySpeeds} disabled={VEHICLE_ORDER.some((k) => errors[k].speed)}>
           Aplicar velocidades (rigen desde la siguiente planificación)
+        </Button>
+      )}
+      {liveQuantity && (
+        <Button variant="outline" size="sm" icon={<Save className="size-4" aria-hidden />} onClick={onSaveQuantities} disabled={VEHICLE_ORDER.some((k) => errors[k].quantity)}>
+          Guardar cantidades para la próxima operación
         </Button>
       )}
       {!readOnly && (
