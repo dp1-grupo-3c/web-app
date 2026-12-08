@@ -24,11 +24,15 @@ export const FLEET_LIMITS = {
   speed: { min: 0, minExclusive: true, max: 100_000, step: 1, decimals: 1 },
 } as const;
 
-/** Flota del enunciado (data_dp1/flota.txt), para cuando el servidor aún no informa la suya. */
+/**
+ * Flota con la que arranca cada simulación u operación nueva: la del conjunto de datos
+ * desplegado (despliegue/datos-publicados.zip, flota.txt: 28 autos, 52 motos y 64
+ * bicicletas). Se envía al servidor al iniciar, así que debe coincidir con ese archivo.
+ */
 export const FLEET_DEFAULTS = {
-  auto: { quantity: 10, speed: 40 },
-  moto: { quantity: 15, speed: 25 },
-  bicicleta: { quantity: 12, speed: 12 },
+  auto: { quantity: 28, speed: 40 },
+  moto: { quantity: 52, speed: 25 },
+  bicicleta: { quantity: 64, speed: 12 },
 } as const;
 
 // ---- Simulación hasta el colapso -----------------------------------------

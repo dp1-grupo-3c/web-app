@@ -11,7 +11,8 @@ import { PanelSection, SidePanel } from "@/components/workspace/SidePanel";
 import { MAX_DATA_FILE_MB } from "@/config/simulacion";
 import type { InventarioDatos, VistaRegistroBloqueo } from "@/lib/backend/types";
 import { GRID } from "@/lib/constants";
-import { borrarBloqueo, cargarInventario, cuandoRige, editarBloqueo, eliminarArchivo, listarBloqueos, mesValido, reemplazarArchivo, registrarBloqueo, resumenBloqueo, resumenGuardado, subirArchivo, verArchivo, type DataKind } from "@/lib/data/datos";
+import { borrarBloqueo, cargarInventario, cuandoRige, editarBloqueo, eliminarArchivo, listarBloqueos, mesValido, reemplazarArchivo, registrarBloqueo, resumenBloqueo, resumenGuardado, subirVarios, tipoPorNombre, verArchivo, type DataKind, type ResultadoCarga } from "@/lib/data/datos";
+import { cn } from "@/lib/cn";
 import { formatTimeOfDay, parseTimeOfDay } from "@/lib/sim-settings";
 import { blockageDraft, blockageNodes } from "@/lib/validation";
 
@@ -413,62 +414,131 @@ function SavedBlockagesSection({ version, editing, onEdit, onChanged }: { versio
   );
 }
 
-const KINDS: { value: DataKind; label: string; help: string; withMonth?: boolean }[] = [
+const KINDS: { value: DataKind | "auto"; label: string; help: string; withMonth?: boolean }[] = [
+  { value: "auto", label: "Detectar por el nombre", help: "Cada archivo se clasifica por su nombre: ventas.AAAAMM.txt, bloqueo.AAMM.txt (o AAAAMM.bloqueadas), mant.preventivo.m1.m2 y flota.txt. Puedes mezclar tipos." },
   { value: "ventas", label: "Ventas", help: "Crea o reemplaza el archivo de ese mes. Formato: ##d##h##m:x,y,cliente,cantidad,plazo", withMonth: true },
   { value: "bloqueos", label: "Bloqueos", help: "Crea o reemplaza el archivo de ese mes. Formato: ##d##h##m-##d##h##m:x1,y1,x2,y2,…", withMonth: true },
   { value: "mantenimiento", label: "Mantenimiento", help: "El archivo debe llamarse mant.preventivo.m1.m2, por ejemplo mant.preventivo.09.10." },
   { value: "flota", label: "Flota", help: "Crea o reemplaza flota.txt." },
 ];
 
-/** Un solo formulario para crear archivos de cualquier tipo; cada fila de la lista reemplaza el suyo. */
+const KIND_LABEL: Record<DataKind, string> = { ventas: "ventas", bloqueos: "bloqueos", mantenimiento: "mantenimiento", flota: "flota" };
+
+/**
+ * Carga de uno o varios archivos de cualquier tipo; cada fila de la lista reemplaza el
+ * suyo. Un archivo cuyo mes (o nombre, en mantenimiento y flota) ya existe reemplaza al
+ * anterior. Los archivos se suben uno por uno y cada uno informa su resultado.
+ */
 function UploadSection({ onSaved, duringOperation }: { onSaved: () => Promise<void>; duringOperation: boolean }) {
-  const [kind, setKind] = useState<DataKind>("ventas");
+  const [kind, setKind] = useState<DataKind | "auto">("auto");
   const { help, withMonth } = KINDS.find((k) => k.value === kind)!;
-  const title = "Nuevo archivo";
   const inputRef = useRef<HTMLInputElement>(null);
-  const [file, setFile] = useState<File | null>(null);
+  const [files, setFiles] = useState<File[]>([]);
   const [month, setMonth] = useState("");
   const [busy, setBusy] = useState(false);
-  const [result, setResult] = useState<{ ok: boolean; text: string } | null>(null);
-  const tooBig = !!file && file.size > MAX_DATA_FILE_MB * 1024 * 1024;
-  const monthError = withMonth && !mesValido(month) ? "Escribe el mes como AAAA-MM, por ejemplo 2026-09." : null;
+  const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
+  const [results, setResults] = useState<ResultadoCarga[] | null>(null);
+  const [dragging, setDragging] = useState(false);
+  const limit = MAX_DATA_FILE_MB * 1024 * 1024;
+  const tooBig = files.filter((f) => f.size > limit);
+  // El mes solo tiene sentido con un archivo suelto: con varios, cada nombre indica el suyo.
+  const showMonth = !!withMonth && files.length <= 1;
+  const monthError = showMonth && !mesValido(month) ? "Escribe el mes como AAAA-MM, por ejemplo 2026-09." : null;
+  const unknown = kind === "auto" ? files.filter((f) => !tipoPorNombre(f.name)) : [];
 
-  const submit = async () => {
-    if (!file) return;
-    setBusy(true);
-    setResult(null);
-    const r = await subirArchivo(kind, file, month.trim() || undefined);
-    setBusy(false);
-    setResult(r.ok ? { ok: true, text: `${resumenGuardado(r.data)} ${cuandoRige(r.data.ruta, duringOperation)}` } : { ok: false, text: r.message });
-    if (!r.ok) return;
-    setFile(null);
-    setMonth("");
-    if (inputRef.current) inputRef.current.value = "";
-    await onSaved();
+  const pick = (list: FileList | null | undefined) => {
+    setFiles(list ? Array.from(list) : []);
+    setResults(null);
   };
 
+  const submit = async () => {
+    if (!files.length) return;
+    setBusy(true);
+    setResults(null);
+    const r = await subirVarios(files, kind, month.trim() || undefined, (done, total) => setProgress({ done, total }));
+    setBusy(false);
+    setProgress(null);
+    setResults(r);
+    if (r.some((x) => x.ok)) {
+      // Quedan seleccionados solo los que fallaron (los resultados siguen el orden de los archivos).
+      setFiles(files.filter((_, i) => !r[i].ok));
+      setMonth("");
+      if (inputRef.current) inputRef.current.value = "";
+      await onSaved();
+    }
+  };
+
+  const okCount = results?.filter((r) => r.ok).length ?? 0;
+  const replaced = results?.filter((r) => r.ok && r.data.reemplazado).length ?? 0;
+  const failed = results?.filter((r) => !r.ok) ?? [];
+
   return (
-    <PanelSection title={title} icon={<Upload className="size-[18px]" aria-hidden />}>
+    <PanelSection title="Cargar archivos" icon={<Upload className="size-[18px]" aria-hidden />}>
       <Field label="Tipo de archivo" htmlFor="nuevo-tipo">
-        <Select id="nuevo-tipo" value={kind} onChange={(e) => { setKind(e.target.value as DataKind); setResult(null); setMonth(""); }}>
+        <Select id="nuevo-tipo" value={kind} onChange={(e) => { setKind(e.target.value as DataKind | "auto"); setResults(null); setMonth(""); }}>
           {KINDS.map((k) => <option key={k.value} value={k.value}>{k.label}</option>)}
         </Select>
       </Field>
-      <p className="text-xs leading-snug text-n500">{help}</p>
-      <label className="flex cursor-pointer items-center gap-3 rounded-[10px] border border-dashed border-line-strong bg-night px-3 py-2.5 hover:border-pink has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-warning">
+      <p className="text-xs leading-snug text-n500">{help} Si el archivo de ese mes o con ese nombre ya existe, se reemplaza.</p>
+      <label
+        onDragOver={(e) => { e.preventDefault(); setDragging(true); }}
+        onDragLeave={() => setDragging(false)}
+        onDrop={(e) => { e.preventDefault(); setDragging(false); pick(e.dataTransfer.files); }}
+        className={cn("flex cursor-pointer items-center gap-3 rounded-[10px] border border-dashed bg-night px-3 py-2.5 hover:border-pink has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-warning",
+          dragging ? "border-pink" : "border-line-strong")}
+      >
         <FileText className="size-5 shrink-0 text-pink" aria-hidden />
-        <span className="min-w-0 flex-1 truncate text-sm text-white">{file ? file.name : "Elegir archivo"}</span>
-        {file && <small className="shrink-0 text-xs text-n500">{(file.size / 1024).toFixed(1)} KB</small>}
-        <input ref={inputRef} type="file" aria-label="Archivo a subir" className="sr-only" onChange={(e) => { setFile(e.target.files?.[0] ?? null); setResult(null); }} />
+        <span className="min-w-0 flex-1 truncate text-sm text-white">
+          {files.length === 0 ? "Elegir o arrastrar archivos" : files.length === 1 ? files[0].name : `${files.length} archivos seleccionados`}
+        </span>
+        {files.length > 0 && <small className="shrink-0 text-xs text-n500">{(files.reduce((s, f) => s + f.size, 0) / 1024).toFixed(1)} KB</small>}
+        <input ref={inputRef} type="file" multiple aria-label="Archivos a subir" className="sr-only" onChange={(e) => pick(e.target.files)} />
       </label>
-      {tooBig && <ErrorMessage>{`El archivo supera ${MAX_DATA_FILE_MB} MB, el máximo que acepta el servidor.`}</ErrorMessage>}
-      {withMonth && (
+      {files.length > 1 && (
+        <ul className="grid max-h-40 gap-0.5 overflow-y-auto rounded-lg border border-line bg-night px-3 py-2 text-xs text-n300">
+          {files.map((f) => {
+            const t = kind === "auto" ? tipoPorNombre(f.name) : kind;
+            return (
+              <li key={f.name} className="flex min-w-0 justify-between gap-2">
+                <span className="min-w-0 truncate">{f.name}</span>
+                <span className={cn("shrink-0", t ? "text-n500" : "text-critic")}>{t ? KIND_LABEL[t] : "tipo desconocido"}</span>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      {tooBig.length > 0 && <ErrorMessage>{`${tooBig.map((f) => f.name).join(", ")} ${tooBig.length === 1 ? "supera" : "superan"} ${MAX_DATA_FILE_MB} MB, el máximo que acepta el servidor.`}</ErrorMessage>}
+      {unknown.length > 0 && <ErrorMessage>{`No se reconoce el tipo de ${unknown.map((f) => f.name).join(", ")} por su nombre. Renómbralo o elige el tipo arriba.`}</ErrorMessage>}
+      {showMonth && (
         <Field label="Mes (opcional)" htmlFor={`mes-${kind}`} error={monthError} help="Solo si el nombre del archivo no lo indica.">
           <TextInput id={`mes-${kind}`} value={month} placeholder="AAAA-MM" maxLength={7} error={!!monthError} onChange={(e) => setMonth(e.target.value)} />
         </Field>
       )}
-      <Button variant="outline" size="sm" onClick={submit} loading={busy} loadingText="Validando…" disabled={!file || tooBig || !!monthError}>Validar y guardar</Button>
-      {result && <Alert tone={result.ok ? "ok" : "crit"} className="text-[13px]">{result.text}</Alert>}
+      <Button variant="outline" size="sm" onClick={submit} loading={busy}
+        loadingText={progress && progress.total > 1 ? `Validando ${Math.min(progress.done + 1, progress.total)} de ${progress.total}…` : "Validando…"}
+        disabled={!files.length || tooBig.length > 0 || unknown.length > 0 || !!monthError}>
+        {files.length > 1 ? `Validar y guardar ${files.length} archivos` : "Validar y guardar"}
+      </Button>
+      {results && results.length === 1 && (
+        results[0].ok
+          ? <Alert tone="ok" className="text-[13px]">{`${resumenGuardado(results[0].data)} ${cuandoRige(results[0].data.ruta, duringOperation)}`}</Alert>
+          : <Alert tone="crit" className="text-[13px]">{results[0].message}</Alert>
+      )}
+      {results && results.length > 1 && (
+        <Alert tone={failed.length === 0 ? "ok" : okCount === 0 ? "crit" : "warn"} className="text-[13px]">
+          <b>{`${okCount} de ${results.length} archivos guardados`}</b>
+          {replaced > 0 && ` (${replaced} ${replaced === 1 ? "reemplazó al anterior" : "reemplazaron a los anteriores"})`}
+          {okCount > 0 && (duringOperation
+            ? ". Los bloqueos y el mantenimiento ya rigen en la operación en curso; las ventas y la flota, desde la próxima."
+            : ". Rigen desde la siguiente corrida.")}
+          {failed.length > 0 && (
+            <ul className="mt-1.5 grid gap-1">
+              {failed.map((r) => <li key={r.archivo}><b>{r.archivo}:</b> {!r.ok && r.message}</li>)}
+            </ul>
+          )}
+          {failed.length > 0 && <p className="mt-1">Los archivos con error siguen seleccionados: corrígelos y vuelve a guardar.</p>}
+        </Alert>
+      )}
     </PanelSection>
   );
 }
