@@ -100,6 +100,20 @@ export type BufferVariant = keyof typeof BUFFER_SIZE;
 export const DEFAULT_BUFFER_VARIANT: BufferVariant =
   process.env.NEXT_PUBLIC_BUFFER_VARIANT === "grande" ? "grande" : "pequeno";
 
+/**
+ * Velocidades de la simulación que ofrece la barra superior, en veces la base
+ * (x1 = la duración configurada de la 5D; en el colapso, el mismo K = 240).
+ * Además está "Máx.": tan rápido como planifique el algoritmo. Deben coincidir
+ * con ServicioSimulacion.MULTIPLICADORES del backend.
+ */
+export const SIMULATION_SPEEDS = [1, 2, 5, 10, 20] as const;
+
+/**
+ * Piso del tiempo de planificación al acelerar la 5D (ConfiguracionEscenario del
+ * backend): por eso la velocidad real puede quedar por debajo de la elegida.
+ */
+export const ACCELERATED_PLANNING_FLOOR_S = 2;
+
 /** Tiempo máximo del aviso "Cargando…" inicial: luego se reproduce lo que haya. */
 export const BUFFER_FILL_TIMEOUT_MS = 8000;
 

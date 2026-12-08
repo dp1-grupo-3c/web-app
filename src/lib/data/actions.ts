@@ -5,8 +5,8 @@
  * diaria, en src/lib/data/operacion.ts (/api/operaciones), que espera a que
  * cada comando quede APLICADO o RECHAZADO antes de responder.
  *
- * Pausar y cambiar la velocidad se quitaron: el backend no los soporta
- * (ver GUIA_FLUJO_DATOS.md, "Lo que el backend no ofrece hoy").
+ * La velocidad de la simulación y la pausa van a PUT /simulaciones/{id}/ritmo;
+ * la operación diaria corre siempre en tiempo real.
  */
 
 import * as clientes from "@/lib/data/clientes";
@@ -45,6 +45,10 @@ export const saveFleet = (next: FleetSettings, previous: FleetSettings) => store
 export const startSimulation = ({ mode, ...input }: StartSimulationInput) => store.arrancar(mode, input);
 
 export const cancelSimulation = (expectedId?: string) => store.cancelar(expectedId);
+
+/** Velocidad de la simulación (veces la base; null = máximo) y pausa, sin reiniciar la corrida. */
+export const setSimulationPace = (change: { multiplier?: number | null; paused?: boolean }) =>
+  store.cambiarRitmo({ multiplicador: change.multiplier, pausada: change.paused });
 
 /** Olvida la corrida terminada del lado del cliente para poder configurar una nueva (no llama al backend). */
 export const forgetSimulation = () => store.olvidarCorrida();

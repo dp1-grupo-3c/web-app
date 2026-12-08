@@ -498,3 +498,24 @@ test("iniciar sin configuración ampliada conserva el comportamiento anterior", 
   assert.deepEqual(body, { tipo: "SIMULACION_5D", primerDia: "2026-09-01", ultimoDia: "2026-09-05" });
   assert.equal(store.getSnapshot().ajustesCorrida, null);
 });
+
+test("la velocidad de la simulación y la pausa van al servidor; si falla, la pausa local se deshace", async () => {
+  const { api, store, actions } = modules();
+  fakeApi(api);
+  assert.equal((await store.arrancar("5d", input)).ok, true);
+  const cuerpos = [];
+  api.ritmoCorrida = async (id, s) => {
+    cuerpos.push(s);
+    return { id, estado: "EN_CURSO", tipo: "SIMULACION_5D", multiplicador: s.maximo ? null : s.multiplicador ?? 1, pausada: !!s.pausada };
+  };
+  assert.deepEqual(await actions.setSimulationPace({ multiplier: 10 }), { ok: true });
+  assert.deepEqual(await actions.setSimulationPace({ multiplier: null }), { ok: true });
+  assert.deepEqual(await actions.setSimulationPace({ paused: true }), { ok: true });
+  assert.deepEqual(cuerpos, [{ multiplicador: 10 }, { maximo: true }, { pausada: true }]);
+  assert.equal(store.getSnapshot().estado.corrida.pausada, true);
+
+  api.ritmoCorrida = async () => { throw new api.ErrorServicio(409, "La corrida ya termino"); };
+  const r = await actions.setSimulationPace({ paused: false });
+  assert.deepEqual(r, { ok: false, message: "La corrida ya termino" });
+  assert.equal(store.getSnapshot().reproduccion.pausada, true, "el mapa vuelve a quedar en pausa, como en el servidor");
+});

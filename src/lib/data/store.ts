@@ -14,7 +14,7 @@ import * as api from "@/lib/backend/api";
 import { ErrorServicio } from "@/lib/backend/api";
 import { abrirCanal, type EstadoCanal } from "@/lib/backend/canal";
 import { esFinal, inicial, reducir, type Accion, type EstadoSim } from "@/lib/backend/estado";
-import type { InstantaneaSimulacion, RespuestaAveria, RespuestaSalud, VistaAlmacen, VistaParametros } from "@/lib/backend/types";
+import type { InstantaneaSimulacion, RespuestaAveria, RespuestaSalud, ResumenCorrida, VistaAlmacen, VistaParametros } from "@/lib/backend/types";
 import {
   BACKEND_ACCEPTS,
   BUFFER_FILL_TIMEOUT_MS,
@@ -55,6 +55,10 @@ export interface Reproduccion {
   variante: BufferVariant;
   /** Desfase esperado del buffer respecto del servidor, en ms reales. */
   retrasoMs: number;
+  /** El mapa está congelado: la corrida está en pausa (o se está pausando). */
+  pausada: boolean;
+  /** Velocidad real que logra el servidor, en veces K (null mientras no se pueda medir). */
+  velocidadReal: number | null;
 }
 
 /**
@@ -102,7 +106,7 @@ const initialStore: Store = {
   firstLateOrder: null,
   firstLateOrderFor: null,
   cantidadesFlota: null,
-  reproduccion: { instantanea: null, duracionMs: 0, fase: "inactiva", enCola: 0, objetivo: BUFFER_SIZE[DEFAULT_BUFFER_VARIANT], variante: DEFAULT_BUFFER_VARIANT, retrasoMs: 0 },
+  reproduccion: { instantanea: null, duracionMs: 0, fase: "inactiva", enCola: 0, objetivo: BUFFER_SIZE[DEFAULT_BUFFER_VARIANT], variante: DEFAULT_BUFFER_VARIANT, retrasoMs: 0, pausada: false, velocidadReal: null },
   cambiosPendientes: [],
   recorridos: emptyTripLog(),
   ajustesCorrida: null,
@@ -143,7 +147,9 @@ function dispatch(a: Accion) {
   const foto = a.t === "ws" ? (a.m.tipo === "instantanea" ? a.m.carga : null) : a.t === "detalle" ? a.d.instantanea : null;
   const id = a.t === "ws" ? a.m.corrida : a.t === "detalle" ? a.d.corrida.id : null;
   if (foto && id === next.idActual) pb = playback.receive(pb, foto, pbConfig());
-  if (esFinal(next.corrida?.estado) || next.resultado) pb = playback.markEnded(pb);
+  if (!nuevaCorrida) seguirRitmo(prev.corrida, next.corrida);
+  else if (next.corrida?.pausada) pb = playback.pause(pb, Date.now());
+  if (esFinal(next.corrida?.estado) || next.resultado) pb = playback.resume(playback.markEnded(pb), Date.now());
   set({
     estado: next,
     ...(nuevaCorrida ? { averiasSesion: [], firstLateOrder: null, firstLateOrderFor: null, cambiosPendientes: [] } : {}),
@@ -181,6 +187,18 @@ const pbConfig = (): playback.PlaybackConfig => ({
   burstGapMs: BURST_GAP_MS,
 });
 
+/**
+ * La velocidad o la pausa de la corrida cambió (en esta sesión o en otra): el
+ * mapa se congela o sigue, y el ritmo medido se vuelve a estimar.
+ */
+function seguirRitmo(antes: ResumenCorrida | null | undefined, ahora: ResumenCorrida | null | undefined) {
+  if (!antes || !ahora || antes.id !== ahora.id) return;
+  if (ahora.pausada !== antes.pausada) pb = ahora.pausada ? playback.pause(pb, Date.now()) : playback.resume(pb, Date.now());
+  const de = antes.multiplicador, a = ahora.multiplicador;
+  if (de === undefined || a === undefined || de === a) return;
+  pb = playback.rebaseRate(pb, pbConfig(), de != null && a != null ? a / de : null);
+}
+
 function reiniciarReproduccion(id: string | null) {
   pb = id ? playback.start(id, Date.now(), pbConfig()) : playback.idle();
 }
@@ -203,11 +221,21 @@ function publicarReproduccion() {
     objetivo: cfg.target,
     variante,
     retrasoMs: playback.expectedLagMs(pb, cfg),
+    pausada: pb.pausedAt != null,
+    velocidadReal: velocidadReal(cfg),
   };
   // El registro de recorridos sigue a la foto que se muestra (no a la última recibida).
   const recorridos = next.instantanea && next.instantanea !== r.instantanea ? registrarRecorridos(next.instantanea) : state.recorridos;
-  if (next.instantanea === r.instantanea && next.fase === r.fase && next.enCola === r.enCola && next.objetivo === r.objetivo && next.variante === r.variante && Math.round(next.retrasoMs / 1000) === Math.round(r.retrasoMs / 1000)) return;
+  const mismaVelocidad = (next.velocidadReal == null) === (r.velocidadReal == null) && Math.abs((next.velocidadReal ?? 0) - (r.velocidadReal ?? 0)) < 0.05;
+  if (next.instantanea === r.instantanea && next.fase === r.fase && next.enCola === r.enCola && next.objetivo === r.objetivo && next.variante === r.variante && Math.round(next.retrasoMs / 1000) === Math.round(r.retrasoMs / 1000) && next.pausada === r.pausada && mismaVelocidad) return;
   set({ reproduccion: next, recorridos });
+}
+
+/** Minutos simulados por minuto real que logra el servidor, en veces K; null sin medición propia. */
+function velocidadReal(cfg: playback.PlaybackConfig): number | null {
+  const k = state.estado.corrida?.factorAceleracion;
+  if (!k || pb.phase !== "playing" || pb.history.length < 3) return null;
+  return 60_000 / playback.msPerMinute(pb, cfg) / k;
 }
 
 function registrarRecorridos(foto: InstantaneaSimulacion): TripLog {
@@ -432,6 +460,36 @@ export async function cancelar(idEsperado?: string): Promise<Result> {
     dispatch({ t: "ws", m: { tipo: "corrida", corrida: id, carga: r } });
     return { ok: true };
   } catch (e) {
+    return { ok: false, message: msg(e) };
+  }
+}
+
+/**
+ * Velocidad de la simulación (veces K; null = máximo) y pausa. La pausa congela
+ * el mapa al momento, sin esperar al servidor; si el servidor la rechaza se
+ * deshace. Rige para todas las sesiones, que la reciben por el canal.
+ */
+export async function cambiarRitmo(cambio: { multiplicador?: number | null; pausada?: boolean }): Promise<Result> {
+  const id = state.estado.idActual;
+  if (!id || esFinal(state.estado.corrida?.estado)) return { ok: false, message: "No hay ninguna simulación en curso." };
+  const antes = pb;
+  if (cambio.pausada !== undefined) {
+    pb = cambio.pausada ? playback.pause(pb, Date.now()) : playback.resume(pb, Date.now());
+    publicarReproduccion();
+  }
+  const cuerpo = {
+    ...(cambio.multiplicador === null ? { maximo: true } : cambio.multiplicador !== undefined ? { multiplicador: cambio.multiplicador } : {}),
+    ...(cambio.pausada !== undefined ? { pausada: cambio.pausada } : {}),
+  };
+  try {
+    const r = await api.ritmoCorrida(id, cuerpo);
+    dispatch({ t: "ws", m: { tipo: "corrida", corrida: id, carga: r } });
+    return { ok: true };
+  } catch (e) {
+    if (cambio.pausada !== undefined && pb.runId === antes.runId) {
+      pb = cambio.pausada ? playback.resume(pb, Date.now()) : playback.pause(pb, Date.now());
+      publicarReproduccion();
+    }
     return { ok: false, message: msg(e) };
   }
 }

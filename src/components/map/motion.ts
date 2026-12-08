@@ -28,8 +28,10 @@ const minuteAt = (w: MinuteWindow | null, now: number) =>
  * Reproduce el trayecto observado durante el intervalo completo entre muestras,
  * con un retraso visual de una muestra. No extrapola movimiento sin confirmar.
  * REST/WS duplicados y cambios ajenos al mapa no reinician las animaciones.
+ * Con `paused` el reloj de la animación se detiene: los vehículos quedan
+ * donde están y, al reanudar, siguen el tramo desde ese punto.
  */
-export function useVehicleMotion(vehicles: Vehicle[], sample?: MotionSample, blockages: Blockage[] = []): VehicleMotion {
+export function useVehicleMotion(vehicles: Vehicle[], sample?: MotionSample, blockages: Blockage[] = [], paused = false): VehicleMotion {
   const [motion, setMotion] = useState<VehicleMotion>({ positions: {}, remaining: {}, blockages: [] });
   const minuteWindow = useRef<MinuteWindow | null>(null);
   const shownBlockages = useRef<Blockage[]>([]);
@@ -42,12 +44,27 @@ export function useVehicleMotion(vehicles: Vehicle[], sample?: MotionSample, blo
   const frame = useRef(0);
   const initialized = useRef(false);
   const wakeRef = useRef<() => void>(() => {});
+  // Reloj de la animación: el de performance.now() menos el tiempo en pausa.
+  const clock = useRef<{ offset: number; pausedAt: number | null }>({ offset: 0, pausedAt: null });
+  const animNow = (now: number) => (clock.current.pausedAt ?? now) - clock.current.offset;
+
+  useEffect(() => {
+    const c = clock.current;
+    const now = performance.now();
+    if (paused && c.pausedAt == null) c.pausedAt = now;
+    else if (!paused && c.pausedAt != null) {
+      c.offset += now - c.pausedAt;
+      c.pausedAt = null;
+      wakeRef.current();
+    }
+  }, [paused]);
 
   // Un solo bucle RAF; los cambios de props no cancelan tramos en curso.
   useEffect(() => {
     let alive = true;
-    const tick = (now: number) => {
+    const tick = (real: number) => {
       if (!alive) return;
+      const now = animNow(real);
       const positions = { ...shown.current };
       const remaining: Record<string, Coord[]> = {};
       for (const [id, track] of Object.entries(tracks.current)) {
@@ -60,7 +77,8 @@ export function useVehicleMotion(vehicles: Vehicle[], sample?: MotionSample, blo
       const w = minuteWindow.current;
       setMotion({ positions, remaining, minute: minuteAt(w, now), blockages: shownBlockages.current });
       const windowOpen = !!w && now < w.start + w.duration;
-      if (Object.keys(tracks.current).length || windowOpen) frame.current = requestAnimationFrame(tick);
+      // En pausa nada se mueve: el bucle se detiene y lo despierta la reanudación.
+      if (clock.current.pausedAt == null && (Object.keys(tracks.current).length || windowOpen)) frame.current = requestAnimationFrame(tick);
       else frame.current = 0;
     };
     const wake = () => { if (!frame.current) frame.current = requestAnimationFrame(tick); };
@@ -72,7 +90,7 @@ export function useVehicleMotion(vehicles: Vehicle[], sample?: MotionSample, blo
   useEffect(() => {
     const before = lastSample.current;
     if (sample && before && sample.runId === before.runId && sample.simulatedMinute === before.simulatedMinute) return;
-    const now = performance.now();
+    const now = animNow(performance.now());
     const reset = !initialized.current || sample?.runId !== before?.runId ||
       (sample && before && sample.simulatedMinute < before.simulatedMinute);
     // Con buffer, la reproducción fija la duración de cada transición; sin él,

@@ -2,7 +2,7 @@
 
 import { Activity, CircleAlert, CircleHelp, Database, Layers, Package, Settings, Truck, Warehouse } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
-import { SimHud } from "@/components/hud/SimHud";
+import { SimHud, type PaceChange } from "@/components/hud/SimHud";
 import { GridMap } from "@/components/map/GridMap";
 import { PendingChangeChip } from "@/components/map/PendingChangeChip";
 import { ALL_LAYERS } from "@/components/map/layers";
@@ -33,10 +33,10 @@ import { Workspace } from "@/components/workspace/Workspace";
 import { DEFAULT_TRAFFIC_LIGHT, PANEL_WIDTH } from "@/lib/constants";
 import { esFinal } from "@/lib/backend/estado";
 import { DEFAULT_START_TIME, FLEET_DEFAULTS } from "@/config/simulacion";
-import { cancelSimulation, forgetSimulation, saveFleet, startSimulation } from "@/lib/data/actions";
+import { cancelSimulation, forgetSimulation, saveFleet, setSimulationPace, startSimulation } from "@/lib/data/actions";
 import { cargarMundo } from "@/lib/data/mundo";
 import { TIPO_POR_MODO } from "@/lib/data/adapters";
-import { useActiveRun, useBreakdowns, useBufferVariant, useFleetSettings, useMapSnapshot, useMetrics, useOrdersWithDestinations, usePlayback, useRunSettings, useSavedTrafficLight, useServerBreakdowns, useSimulationFeed, useVehiclePlates } from "@/lib/data/hooks";
+import { useActiveRun, useBreakdowns, useBufferVariant, useFleetSettings, useMapSnapshot, useMetrics, useOrdersWithDestinations, usePlayback, useRunSettings, useSavedTrafficLight, useServerBreakdowns, useSimulationFeed, useSimulationPace, useVehiclePlates } from "@/lib/data/hooks";
 import { toISODate } from "@/lib/format";
 import { defaultSimSettings } from "@/lib/sim-settings";
 import type { DataScope, EntityRef, FleetSettings, MapFilter, SimulationMode, SimulationOutcome } from "@/lib/types";
@@ -80,6 +80,11 @@ export function SimulationScreen({ mode }: { mode: SimulationMode }) {
   const fleet = useFleetSettings();
   const bufferVariant = useBufferVariant();
   const play = usePlayback(mode);
+  const pace = useSimulationPace(mode);
+  const changePace = async (change: PaceChange) => {
+    const res = await setSimulationPace(change);
+    if (!res.ok) toast.error(`No se cambió la velocidad de la simulación: ${res.message}`);
+  };
 
   const [cancelledId, setCancelledId] = useState<string | null>(null);
   const [dismissedId, setDismissedId] = useState<string | null>(null);
@@ -285,6 +290,7 @@ export function SimulationScreen({ mode }: { mode: SimulationMode }) {
         <>
           <GridMap
             snapshot={snapshot}
+            paused={play.paused}
             filter={mapFilter}
           orders={orders}
           knownDestinations={knownDestinations}
@@ -319,6 +325,8 @@ export function SimulationScreen({ mode }: { mode: SimulationMode }) {
             clock={feed.clock}
             ended={ended}
             lagSeconds={play.lagSeconds}
+            pace={pace}
+            onPace={changePace}
             onCancel={() => own && setConfirming(own.id)}
           />
         )

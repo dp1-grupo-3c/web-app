@@ -30,6 +30,7 @@ import type {
   RespuestaSalud,
   SolicitudFlota,
   SolicitudMundo,
+  SolicitudRitmo,
   SolicitudSimulacion,
   TipoUnidad,
   VistaAlmacen,
@@ -76,6 +77,9 @@ export const obtenerParametros = () => api<VistaParametros>("/parametros");
 export const arrancarCorrida = (s: Partial<SolicitudSimulacion>) =>
   api<ResumenCorrida>("/simulaciones", { metodo: "POST", cuerpo: s });
 export const cancelarCorrida = (id: string) => api<ResumenCorrida>(`/simulaciones/${id}`, { metodo: "DELETE" });
+/** Velocidad de la simulación y pausa, sin reiniciar la corrida. */
+export const ritmoCorrida = (id: string, s: SolicitudRitmo) =>
+  api<ResumenCorrida>(`/simulaciones/${id}/ritmo`, { metodo: "PUT", cuerpo: s });
 export const detalleCorrida = (id: string) => api<DetalleCorrida>(`/simulaciones/${id}`);
 /** Envíos de un almacén; `horas` (1–24) es la ventana de las entregas hacia atrás. */
 export const enviosAlmacen = (id: string, almacen: number, horas: number) =>

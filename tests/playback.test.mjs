@@ -91,3 +91,30 @@ test("el desfase informado es estable: N fotos por su duración", () => {
   while (s.queue.length) s = pb.advance(s, s.nextAt, cfg);
   assert.equal(pb.expectedLagMs(s, cfg), 4 * 5 * 250); // no cae a 0 con la cola vacía
 });
+
+test("la pausa congela la foto en pantalla y al reanudar sigue sin saltar lo pendiente", () => {
+  let s = pb.advance(feed(pb.start("r1", 0, cfg), [f(0), f(5), f(10), f(15), f(20)]), 0, cfg);
+  s = pb.advance(s, 0, cfg);
+  const shown = s.played.minutoSimulado;
+  s = pb.pause(s, 100);
+  assert.equal(pb.advance(s, 60_000, cfg), s, "en pausa no avanza aunque pase el tiempo");
+  assert.equal(pb.pause(s, 200), s, "pausar dos veces no cambia nada");
+  s = pb.resume(s, 60_100);
+  assert.equal(s.pausedAt, null);
+  // Los plazos se corren lo que duró la pausa: al reanudar no se reproducen de golpe varias fotos.
+  const next = pb.advance(s, 60_100, cfg);
+  assert.ok(next.played.minutoSimulado <= shown + 5, `avanzó de ${shown} a ${next.played.minutoSimulado}`);
+});
+
+test("al cambiar la velocidad se vuelve a medir el ritmo, empezando por el anterior escalado", () => {
+  let s = feed(pb.start("r1", 0, cfg), [f(0, 0), f(5, 1250), f(10, 2500), f(15, 3750)]);
+  assert.equal(pb.msPerMinute(s, cfg), 250);
+  const x2 = pb.rebaseRate(s, cfg, 2);
+  assert.deepEqual(x2.history, []);
+  assert.equal(pb.msPerMinute(x2, cfg), 125, "el doble de rápido: la mitad de ms por minuto");
+  const max = pb.rebaseRate(s, cfg, null);
+  assert.equal(pb.msPerMinute(max, cfg), 250, "hacia el máximo no hay ritmo conocido: se conserva");
+  // Con llegadas nuevas manda la medición.
+  const measured = feed(x2, [f(20, 4000), f(25, 4100), f(30, 4200)]);
+  assert.equal(pb.msPerMinute(measured, cfg), 20);
+});

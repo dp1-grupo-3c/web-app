@@ -15,6 +15,10 @@
  *   sobre respecto del objetivo N: la cola vuelve sola a N sin saltos.
  * - "Alcance": tras un cambio del usuario (avería) se reproduce más rápido
  *   hasta llegar al minuto en que el servidor lo aplicó.
+ * - Pausa: congela la foto en pantalla y el reloj de reproducción; al
+ *   reanudar se sigue desde ahí, sin reproducir de golpe lo pendiente.
+ * - Cambio de velocidad de la simulación: el ritmo medido deja de valer, así
+ *   que se vuelve a estimar con las llegadas nuevas (ver `rebaseRate`).
  *
  * Módulo puro: el tiempo llega como parámetro (`now`), así se prueba sin
  * temporizadores. El store (src/lib/data/store.ts) lo conduce.
@@ -61,10 +65,14 @@ export type PlaybackState<F extends Frame = Frame> = {
   catchUpTo: number | null;
   /** La corrida terminó: se vacía la cola a ritmo de alcance. */
   ended: boolean;
+  /** Momento en que se pausó; null si se reproduce. */
+  pausedAt: number | null;
+  /** Ritmo a usar mientras no haya llegadas suficientes tras un cambio de velocidad. */
+  hintMsPerMinute: number | null;
 };
 
 export function idle<F extends Frame>(): PlaybackState<F> {
-  return { runId: null, phase: "idle", fillDeadline: 0, queue: [], played: null, durationMs: 0, nextAt: 0, history: [], catchUpTo: null, ended: false };
+  return { runId: null, phase: "idle", fillDeadline: 0, queue: [], played: null, durationMs: 0, nextAt: 0, history: [], catchUpTo: null, ended: false, pausedAt: null, hintMsPerMinute: null };
 }
 
 /** Nueva corrida (o reinicio): cola vacía y llenado con tiempo máximo. */
@@ -93,10 +101,33 @@ export function receive<F extends Frame>(s: PlaybackState<F>, frame: F, cfg: Pla
  */
 export function msPerMinute(s: PlaybackState, cfg: PlaybackConfig): number {
   const h = s.history.filter((f, i, all) => i > 0 && f.milisegundosReales - all[i - 1].milisegundosReales >= cfg.burstGapMs);
-  if (h.length < 2) return cfg.fallbackMsPerMinute;
+  if (h.length < 2) return s.hintMsPerMinute ?? cfg.fallbackMsPerMinute;
   const dMin = h[h.length - 1].minutoSimulado - h[0].minutoSimulado;
   const dMs = h[h.length - 1].milisegundosReales - h[0].milisegundosReales;
-  return dMin > 0 && dMs > 0 ? dMs / dMin : cfg.fallbackMsPerMinute;
+  return dMin > 0 && dMs > 0 ? dMs / dMin : s.hintMsPerMinute ?? cfg.fallbackMsPerMinute;
+}
+
+/** Congela la reproducción en la foto actual. */
+export const pause = <F extends Frame>(s: PlaybackState<F>, now: number): PlaybackState<F> =>
+  s.phase === "idle" || s.pausedAt != null ? s : { ...s, pausedAt: now };
+
+/** Reanuda desde la foto en pantalla: los plazos se corren lo que duró la pausa. */
+export function resume<F extends Frame>(s: PlaybackState<F>, now: number): PlaybackState<F> {
+  if (s.pausedAt == null) return s;
+  const paused = Math.max(0, now - s.pausedAt);
+  return { ...s, pausedAt: null, nextAt: s.nextAt + paused, fillDeadline: s.fillDeadline + paused };
+}
+
+/**
+ * La velocidad de la simulación cambió `factor` veces (2 = el doble de rápido):
+ * el ritmo medido ya no vale. Se descarta el historial y, hasta tener llegadas
+ * nuevas, se usa el ritmo anterior escalado; sin factor (de o hacia el máximo,
+ * que no tiene ritmo conocido) se conserva el anterior.
+ */
+export function rebaseRate<F extends Frame>(s: PlaybackState<F>, cfg: PlaybackConfig, factor: number | null): PlaybackState<F> {
+  if (s.phase === "idle") return s;
+  const current = msPerMinute(s, cfg);
+  return { ...s, history: [], hintMsPerMinute: factor && factor > 0 ? current / factor : current };
 }
 
 /**
@@ -117,7 +148,7 @@ export const markEnded = <F extends Frame>(s: PlaybackState<F>): PlaybackState<F
 
 /** Avanza el reloj de reproducción. Devuelve el mismo objeto si nada cambió. */
 export function advance<F extends Frame>(s: PlaybackState<F>, now: number, cfg: PlaybackConfig): PlaybackState<F> {
-  if (s.phase === "idle") return s;
+  if (s.phase === "idle" || s.pausedAt != null) return s;
   let next = s;
   if (next.phase === "filling") {
     if (next.queue.length < cfg.target && now < next.fillDeadline && !next.ended) return s;

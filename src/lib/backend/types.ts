@@ -152,6 +152,16 @@ export interface ResumenCorrida {
   motor: string;
   error: string | null;
   avisos: string[];
+  /** Velocidad de la simulación, veces la base (K); null = máximo. Ausente en servidores anteriores. */
+  multiplicador?: number | null;
+  pausada?: boolean;
+}
+
+/** Cuerpo de PUT /api/simulaciones/{id}/ritmo: lo que no llega conserva su valor. */
+export interface SolicitudRitmo {
+  multiplicador?: number;
+  maximo?: boolean;
+  pausada?: boolean;
 }
 
 export interface ResultadoSimulacion {
