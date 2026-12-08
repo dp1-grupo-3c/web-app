@@ -69,10 +69,10 @@ test("registrar un pedido espera a que el servidor lo aplique y devuelve su núm
   assert.ok(srv.recibidos.some((x) => x.ruta.startsWith("/operaciones/op-1/comandos/")), "consulta el comando hasta verlo aplicado");
 });
 
-test("una avería rechazada llega a la pantalla con el motivo del servidor", async () => {
+test("una avería rechazada llega a la pantalla con el motivo del servidor, en lenguaje de la pantalla", async () => {
   const { operacion } = await iniciada();
   assert.deepEqual(await operacion.registrarAveria("TA01", 1), { ok: true });
-  assert.deepEqual(await operacion.registrarAveria("TA99", 2), { ok: false, message: "La unidad ya esta deshabilitada" });
+  assert.deepEqual(await operacion.registrarAveria("TA99", 2), { ok: false, message: "Ese vehículo ya está fuera de servicio (averiado o en mantenimiento). Elige otro." });
 });
 
 test("el semáforo de la operación llega al servidor: almacenes en paquetes y ocupación de la flota en %", async () => {

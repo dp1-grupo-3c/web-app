@@ -169,7 +169,7 @@ export function VehiclesPanel({ scope, settings, selectedId, onSelect, pinnedId,
       )}
 
       {data.vehicles.length === 0 ? (
-        <EmptyState icon={<Truck className="size-8" aria-hidden />} title="Aún no hay vehículos">Aparecerán en cuanto el servidor envíe la primera fotografía.</EmptyState>
+        <EmptyState icon={<Truck className="size-8" aria-hidden />} title="Aún no hay vehículos">Aparecerán en unos segundos, cuando el servidor envíe el primer estado de la flota.</EmptyState>
       ) : rows.length === 0 ? (
         <EmptyState icon={<Search className="size-7" aria-hidden />} title="Ningún vehículo cumple los filtros">Quita algún filtro para ver más unidades.</EmptyState>
       ) : (

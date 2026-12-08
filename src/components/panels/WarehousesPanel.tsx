@@ -77,7 +77,7 @@ export function WarehousesPanel({ scope, settings, selectedId, onSelect, onClose
       {data.warehouses.length > 0 && rows.length === 0 ? (
         <EmptyState icon={<SearchX className="size-8" aria-hidden />} title="Ningún almacén cumple el filtro">Prueba con otro filtro o pulsa “Ver todos”.</EmptyState>
       ) : rows.length === 0 ? (
-        locked && <EmptyState icon={<WarehouseIcon className="size-8" aria-hidden />} title="Aún no hay almacenes">Aparecerán en cuanto el servidor envíe la primera fotografía.</EmptyState>
+        locked && <EmptyState icon={<WarehouseIcon className="size-8" aria-hidden />} title="Aún no hay almacenes">Aparecerán en unos segundos, cuando el servidor envíe el primer estado de la red.</EmptyState>
       ) : (
         <>
           <ul role="listbox" aria-label="Almacenes (elige uno para resaltarlo en el mapa)" className="grid grid-cols-1 gap-2">

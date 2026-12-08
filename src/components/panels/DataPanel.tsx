@@ -48,6 +48,8 @@ export function DataPanel({ onClose, width, locked = false, duringOperation = fa
   const [deleting, setDeleting] = useState<string | null>(null);
   const [busyDelete, setBusyDelete] = useState(false);
   const [fileNotice, setFileNotice] = useState<{ ok: boolean; text: string } | null>(null);
+  const [replacing, setReplacing] = useState<{ ruta: string; file: File } | null>(null);
+  const [busyReplace, setBusyReplace] = useState(false);
   const actions: FileActions = {
     locked,
     onView: async (ruta) => {
@@ -60,13 +62,18 @@ export function DataPanel({ onClose, width, locked = false, duringOperation = fa
       if (r.ok) download(ruta, r.data);
       else setFileNotice({ ok: false, text: r.message });
     },
-    onReplace: async (ruta, file) => {
-      setFileNotice(null);
-      const r = await reemplazarArchivo(ruta, file);
-      setFileNotice(r.ok ? { ok: true, text: `${resumenGuardado(r.data)} ${cuandoRige(r.data.ruta, duringOperation)}` } : { ok: false, text: r.message });
-      if (r.ok) await reload();
-    },
+    // Reemplazar sobrescribe el archivo vigente: se confirma antes, como al eliminar.
+    onReplace: async (ruta, file) => { setFileNotice(null); setReplacing({ ruta, file }); },
     onDelete: (ruta) => { setFileNotice(null); setDeleting(ruta); },
+  };
+  const confirmReplace = async () => {
+    if (!replacing) return;
+    setBusyReplace(true);
+    const r = await reemplazarArchivo(replacing.ruta, replacing.file);
+    setBusyReplace(false);
+    setReplacing(null);
+    setFileNotice(r.ok ? { ok: true, text: `${resumenGuardado(r.data)} ${cuandoRige(r.data.ruta, duringOperation)}` } : { ok: false, text: r.message });
+    if (r.ok) await reload();
   };
   const confirmDelete = async () => {
     if (!deleting) return;
@@ -126,6 +133,21 @@ export function DataPanel({ onClose, width, locked = false, duringOperation = fa
               : <pre className="min-h-0 flex-1 overflow-auto rounded-lg bg-night p-3 text-xs leading-relaxed text-n200 tabular-nums">{viewing.text || "(archivo vacío)"}</pre>}
             <div className="flex justify-end">
               <Button variant="outline" size="sm" icon={<Download className="size-4" aria-hidden />} disabled={viewing.text == null} onClick={() => viewing.text != null && download(viewing.ruta, viewing.text)}>Descargar</Button>
+            </div>
+          </div>
+        </Overlay>,
+        document.body,
+      )}
+      {replacing && createPortal(
+        <Overlay onClose={() => !busyReplace && setReplacing(null)} labelledBy="reemplazar-archivo" role="alertdialog">
+          <div className="w-[480px] max-w-full rounded-[20px] border border-line-strong bg-panel p-6 shadow-[0_24px_64px_rgb(0_0_0/0.55)]">
+            <h2 id="reemplazar-archivo" className="mb-2 text-lg font-bold break-all text-white">¿Reemplazar {replacing.ruta}?</h2>
+            <p className="mb-5 text-sm text-n300">
+              Se sobrescribe con <b className="break-all text-white">{replacing.file.name}</b> ({(replacing.file.size / 1024).toFixed(1)} KB). Si el archivo nuevo no es válido, el actual no cambia. {cuandoRige(replacing.ruta, duringOperation)} Descarga el actual antes si quieres conservarlo.
+            </p>
+            <div className="flex justify-end gap-3">
+              <Button variant="outline" disabled={busyReplace} onClick={() => setReplacing(null)} autoFocus>Cancelar</Button>
+              <Button variant="danger" onClick={confirmReplace} loading={busyReplace} loadingText="Reemplazando…">Reemplazar</Button>
             </div>
           </div>
         </Overlay>,

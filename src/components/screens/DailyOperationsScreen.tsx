@@ -372,7 +372,7 @@ export function DailyOperationsScreen() {
             onCancelPick={() => setPicking(false)}
             emptyMessage={running ? WAITING_MESSAGE : undefined}
           />
-          <DailyRunControl onConfigure={() => open("config")} planOf={planOf} onPlanOf={setPlanOf} bands={applied} hidden={!!shown && shown !== "menu"} />
+          <DailyRunControl onConfigure={() => open("config")} onHelp={() => open("ayuda")} planOf={planOf} onPlanOf={setPlanOf} bands={applied} hidden={!!shown && shown !== "menu"} />
         </>
       }
       hud={

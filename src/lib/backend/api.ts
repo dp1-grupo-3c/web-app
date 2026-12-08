@@ -5,6 +5,7 @@
  * el mismo origen debe servir frontend y backend detrás de un proxy.
  */
 
+import { friendlyError } from "@/lib/friendly-error";
 import type {
   ArchivoGuardado,
   Cliente,
@@ -40,11 +41,15 @@ import type {
   VistaRegistroBloqueo,
 } from "./types";
 
+/** `message` es el texto para la pantalla (ver friendly-error.ts); `detalle`, el del servidor tal cual. */
 export class ErrorServicio extends Error {
-  constructor(public codigo: number, mensaje: string, public codigoError?: string) {
+  constructor(public codigo: number, mensaje: string, public codigoError?: string, public detalle?: string) {
     super(mensaje);
   }
 }
+
+const errorDeRespuesta = (status: number, datos: { codigo?: number; mensaje?: string; codigoError?: string } | null) =>
+  new ErrorServicio(datos?.codigo ?? status, friendlyError(datos?.codigo ?? status, datos?.codigoError, datos?.mensaje), datos?.codigoError, datos?.mensaje);
 
 async function api<T>(ruta: string, opciones: {
   metodo?: "GET" | "POST" | "PUT" | "DELETE";
@@ -64,10 +69,10 @@ async function api<T>(ruta: string, opciones: {
   try {
     r = await fetch(`/api${ruta}`, init);
   } catch {
-    throw new ErrorServicio(0, "No se pudo contactar con el servidor.");
+    throw new ErrorServicio(0, friendlyError(0, undefined, undefined));
   }
   const datos = await r.json().catch(() => null);
-  if (!r.ok) throw new ErrorServicio(datos?.codigo ?? r.status, datos?.mensaje ?? "Error del servidor", datos?.codigoError);
+  if (!r.ok) throw errorDeRespuesta(r.status, datos);
   return datos as T;
 }
 
@@ -142,11 +147,10 @@ export async function leerArchivo(ruta: string): Promise<string> {
   try {
     r = await fetch(`/api${archivoDatos(ruta)}`, { signal: AbortSignal.timeout(120_000) });
   } catch {
-    throw new ErrorServicio(0, "No se pudo contactar con el servidor.");
+    throw new ErrorServicio(0, friendlyError(0, undefined, undefined));
   }
   if (r.ok) return r.text();
-  const datos = await r.json().catch(() => null);
-  throw new ErrorServicio(datos?.codigo ?? r.status, datos?.mensaje ?? "Error del servidor", datos?.codigoError);
+  throw errorDeRespuesta(r.status, await r.json().catch(() => null));
 }
 /** Un bloqueo que cruza de mes se guarda en un archivo por cada mes. */
 export const registrarBloqueo = (s: SolicitudBloqueo) =>

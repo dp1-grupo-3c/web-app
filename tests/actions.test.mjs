@@ -158,7 +158,7 @@ test("un comando rechazado devuelve el motivo del servidor", async () => {
   api.averiaOperacion = async (_id, s) => ({ comandoId: s.solicitudId, estado: "ACEPTADO" });
   api.comandoOperacion = async (_id, comandoId) => ({ comandoId, estado: "RECHAZADO", error: "La unidad ya esta deshabilitada" });
   const result = await actions.registerOperationBreakdown({ plate: "TA01", type: "T2" });
-  assert.deepEqual(result, { ok: false, message: "La unidad ya esta deshabilitada" });
+  assert.deepEqual(result, { ok: false, message: "Ese vehículo ya está fuera de servicio (averiado o en mantenimiento). Elige otro." });
 });
 
 test("el semáforo se guarda en los parámetros de la operación, no en los globales", async () => {

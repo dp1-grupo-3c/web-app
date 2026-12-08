@@ -314,7 +314,7 @@ export function SimulationScreen({ mode }: { mode: SimulationMode }) {
             )}
           />
           {other && !section && <OtherRunNotice tipo={other.tipo} primerDia={other.primerDia} onStop={() => setConfirming(other.id)} />}
-          {idle && !other && !syncing && !section && <SimOnboarding mode={mode} onConfigure={() => setPanel("config")} />}
+          {idle && !other && !syncing && !section && <SimOnboarding mode={mode} onConfigure={() => setPanel("config")} onHelp={() => setPanel("ayuda")} />}
         </>
       }
       hud={

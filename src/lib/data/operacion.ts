@@ -17,6 +17,7 @@ import { ErrorServicio } from "@/lib/backend/api";
 import { abrirCanalOperacion, type EstadoCanal } from "@/lib/backend/canal";
 import type { ResultadoComando, SolicitudPedidoOperacion, VistaAlmacen, VistaOperacion } from "@/lib/backend/types";
 import { PRIORIDAD_POR_CODIGO, TIPO_POR_KIND } from "@/lib/data/adapters";
+import { friendlyError } from "@/lib/friendly-error";
 import { semaforoOperacion } from "@/lib/operation-semaphore";
 import type { Coord, PercentBands, PriorityCode, VehicleKind } from "@/lib/types";
 
@@ -150,7 +151,7 @@ async function enviarComando(enviar: EnvioComando): Promise<Result<ResultadoComa
       // se reintenta hasta el plazo
     }
   }
-  if (r.estado === "RECHAZADO") return { ok: false, message: r.error ?? "El servidor rechazó la solicitud." };
+  if (r.estado === "RECHAZADO") return { ok: false, message: friendlyError(409, undefined, r.error ?? undefined) };
   // Refleja el efecto sin esperar al siguiente envío del canal.
   api.detalleOperacion(id).then((d) => aplicar(d)).catch(() => {});
   return { ok: true, data: r };
