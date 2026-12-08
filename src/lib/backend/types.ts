@@ -155,6 +155,11 @@ export interface ResumenCorrida {
   /** Velocidad de la simulación, veces la base (K); null = máximo. Ausente en servidores anteriores. */
   multiplicador?: number | null;
   pausada?: boolean;
+  /**
+   * Multiplicador más alto que el reloj puede sostener con el presupuesto de planificación;
+   * los mayores quedan limitados por el planificador. Ausente en servidores anteriores.
+   */
+  multiplicadorMaximo?: number | null;
 }
 
 /** Cuerpo de PUT /api/simulaciones/{id}/ritmo: lo que no llega conserva su valor. */

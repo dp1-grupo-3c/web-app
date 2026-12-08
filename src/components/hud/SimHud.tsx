@@ -2,7 +2,7 @@ import { Pause, Play } from "lucide-react";
 import { useState } from "react";
 import { Button } from "@/components/ui/Button";
 import { Meter } from "@/components/ui/feedback";
-import { ACCELERATED_PLANNING_FLOOR_S, SIMULATION_SPEEDS } from "@/config/simulacion";
+import { ACCELERATED_PLANNING_FLOOR_S, REACHABLE_SPEED_FRACTION, SIMULATION_SPEEDS } from "@/config/simulacion";
 import { cn } from "@/lib/cn";
 import { SIMULATION_DAYS_5D, SIMULATION_TITLE } from "@/lib/constants";
 import { formatClock, formatElapsed, formatNumber, formatTime, formatWeekdayDate, parseISODate } from "@/lib/format";
@@ -10,7 +10,19 @@ import type { SimulationClock, SimulationMode } from "@/lib/types";
 import { HudBar, HudSection, Kpi } from "./Hud";
 
 /** Velocidad de la simulación en curso (ver useSimulationPace). */
-export type SimPace = { supported: boolean; multiplier: number | null; paused: boolean; realSpeed: number | null };
+/**
+ * `realSpeed`: velocidad lograda en veces K (la base de los botones x1…x20).
+ * `clockSpeed`: la misma, en veces el reloj de pared (minutos simulados por minuto real).
+ */
+export type SimPace = {
+  supported: boolean;
+  multiplier: number | null;
+  paused: boolean;
+  realSpeed: number | null;
+  clockSpeed?: number | null;
+  /** Multiplicador más alto que el servidor puede sostener; null si no lo informa. */
+  maxMultiplier?: number | null;
+};
 export type PaceChange = { multiplier?: number | null; paused?: boolean };
 
 type SimHudProps = {
@@ -75,12 +87,28 @@ export function SimHud({ mode, start, clock, ended, lagSeconds = 0, pace, onPace
   );
 }
 
-const speedLabel = (m: number | null) => (m == null ? "Máx." : `x${m}`);
+const speedLabel = (m: number) => `x${m}`;
+
+/** Cuánto tiempo simulado pasa en un minuto real, p. ej. "4 h" o "45 min". */
+function perRealMinute(simMinutes: number) {
+  return simMinutes >= 60
+    ? `${(simMinutes / 60).toLocaleString("es-PE", { maximumFractionDigits: 1 })} h`
+    : `${Math.round(simMinutes)} min`;
+}
+
+/** Texto de la velocidad lograda, respecto del reloj de pared. */
+function achievedLabel(pace: SimPace) {
+  if (pace.paused) return "En pausa";
+  const clock = pace.clockSpeed;
+  if (clock == null) return "Ritmo: midiendo…";
+  return `Ritmo: x${Math.round(clock).toLocaleString("es-PE")} del reloj · 1 min = ${perRealMinute(clock)}`;
+}
 
 /**
- * "Velocidad de la simulación" (no la de los vehículos, en km/h): x1…x20, Máx.
- * y pausa. Rige para todas las sesiones. La velocidad real puede quedar por
- * debajo de la elegida, porque cada planificación conserva un tiempo mínimo.
+ * "Velocidad de la simulación" (no la de los vehículos, en km/h): x1, x2 y x3,
+ * solo las que la corrida puede sostener, y pausa. Rige para todas las sesiones.
+ * La velocidad real puede quedar algo por debajo de la elegida, porque cada
+ * planificación conserva un tiempo mínimo.
  */
 function SpeedControl({ pace, onPace }: { pace: SimPace; onPace: (change: PaceChange) => Promise<void> }) {
   const [busy, setBusy] = useState(false);
@@ -88,7 +116,11 @@ function SpeedControl({ pace, onPace }: { pace: SimPace; onPace: (change: PaceCh
     setBusy(true);
     try { await onPace(change); } finally { setBusy(false); }
   };
-  const options: (number | null)[] = [...SIMULATION_SPEEDS, null];
+  // Solo las velocidades que la corrida puede sostener, y siempre la vigente si es una de ellas.
+  const max = pace.maxMultiplier;
+  const options: number[] = SIMULATION_SPEEDS.filter(
+    (m) => m === 1 || m === pace.multiplier || max == null || m * REACHABLE_SPEED_FRACTION <= max,
+  );
   const real = pace.realSpeed;
   // Solo se avisa con una velocidad elegida mayor que x2 y la real claramente por debajo: a x1 y x2
   // la real queda un poco bajo lo elegido por el tiempo de cada planificación, y en Máx. no hay meta.
@@ -118,7 +150,7 @@ function SpeedControl({ pace, onPace }: { pace: SimPace; onPace: (change: PaceCh
                 aria-pressed={on}
                 disabled={busy}
                 onClick={() => !on && void send({ multiplier: m })}
-                title={m == null ? "Tan rápido como planifique el algoritmo" : `${m} veces la velocidad base`}
+                title={`${m} veces la velocidad base`}
                 className={cn("h-7 rounded-md px-2 text-[13px] font-semibold whitespace-nowrap tabular-nums transition-colors disabled:cursor-wait",
                   on ? "bg-field text-white shadow-[0_1px_2px_rgb(0_0_0/0.3)]" : "text-n400 hover:text-white")}
               >
@@ -129,11 +161,18 @@ function SpeedControl({ pace, onPace }: { pace: SimPace; onPace: (change: PaceCh
         </div>
       </div>
       <span
-        className={cn("text-[11px] leading-tight whitespace-nowrap", pace.paused ? "font-semibold text-pink" : "text-n500", limited && "cursor-help")}
-        title={limited ? `Cada planificación conserva al menos ${ACCELERATED_PLANNING_FLOOR_S} s para no provocar un colapso, así que la simulación no puede ir más rápido.` : undefined}
+        className={cn("cursor-help text-[11px] leading-tight whitespace-nowrap", pace.paused ? "font-semibold text-pink" : "text-n500")}
+        title={
+          (real != null && !pace.paused
+            ? `Aceleración medida respecto del reloj: cada minuto real avanza ${perRealMinute(pace.clockSpeed ?? 0)} simuladas` +
+              ` (${real.toLocaleString("es-PE", { maximumFractionDigits: 2 })} veces la base x1). `
+            : "") +
+          (limited ? `Cada planificación conserva al menos ${ACCELERATED_PLANNING_FLOOR_S} s para no provocar un colapso, así que la simulación no puede ir más rápido.` : "")
+          || undefined
+        }
         aria-live="polite"
       >
-        {pace.paused ? "En pausa" : real == null ? "Real: midiendo…" : `Real: x${real.toLocaleString("es-PE", { maximumFractionDigits: 1 })}${limited ? " · limitada por el planificador" : ""}`}
+        {achievedLabel(pace)}{limited && !pace.paused ? " · limitada por el planificador" : ""}
       </span>
     </div>
   );

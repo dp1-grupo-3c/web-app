@@ -236,7 +236,7 @@ function publicarReproduccion() {
   };
   // El registro de recorridos sigue a la foto que se muestra (no a la última recibida).
   const recorridos = next.instantanea && next.instantanea !== r.instantanea ? registrarRecorridos(next.instantanea) : state.recorridos;
-  const mismaVelocidad = (next.velocidadReal == null) === (r.velocidadReal == null) && Math.abs((next.velocidadReal ?? 0) - (r.velocidadReal ?? 0)) < 0.05;
+  const mismaVelocidad = (next.velocidadReal == null) === (r.velocidadReal == null) && Math.abs((next.velocidadReal ?? 0) - (r.velocidadReal ?? 0)) < 0.01;
   if (next.instantanea === r.instantanea && next.fase === r.fase && next.enCola === r.enCola && next.objetivo === r.objetivo && next.variante === r.variante && Math.round(next.retrasoMs / 1000) === Math.round(r.retrasoMs / 1000) && next.pausada === r.pausada && mismaVelocidad) return;
   set({ reproduccion: next, recorridos });
 }

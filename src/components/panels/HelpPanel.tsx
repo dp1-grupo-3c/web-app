@@ -22,7 +22,7 @@ const ITEMS: Record<Audience, [LucideIcon, string, string][]> = {
   ],
   simulacion: [
     [Settings, "Configurar", "Elige la fecha y hora de inicio, la flota, los semáforos y las averías."],
-    [Gauge, "Velocidad de la simulación", "En la barra superior: pausa, reanuda o acelera la corrida (x1 a x20 o Máx.) sin reiniciarla. Rige para todos los que la miran. La velocidad real puede ser menor: cada planificación conserva al menos 2 s para no provocar un colapso."],
+    [Gauge, "Velocidad de la simulación", "En la barra superior: pausa, reanuda o acelera la corrida sin reiniciarla. Rige para todos los que la miran. x1 es la duración configurada (por ejemplo, 5 días en 30 min, unas 240 veces el reloj). Se ofrecen x1, x2 y x3, solo las que el planificador puede sostener: cada planificación conserva al menos 2 s para no provocar un colapso."],
     [Database, "Datos", "Revisa los archivos del servidor y sube flota, bloqueos o mantenimiento."],
     [Truck, "Vehículos", "Ocupación, carga y avance de cada vehículo, con filtros y orden."],
     [Warehouse, "Almacenes", "Stock, ocupación y pedidos de cada almacén; sin corrida activa, edita el mapa y los almacenes."],

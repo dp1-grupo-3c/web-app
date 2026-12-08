@@ -103,10 +103,18 @@ export const DEFAULT_BUFFER_VARIANT: BufferVariant =
 /**
  * Velocidades de la simulación que ofrece la barra superior, en veces la base
  * (x1 = la duración configurada de la 5D; en el colapso, el mismo K = 240).
- * Además está "Máx.": tan rápido como planifique el algoritmo. Deben coincidir
- * con ServicioSimulacion.MULTIPLICADORES del backend.
+ * De ellas se muestran solo las que la corrida puede sostener (ver
+ * REACHABLE_SPEED_FRACTION). Deben estar en ServicioSimulacion.MULTIPLICADORES
+ * del backend, que acepta además x5, x10, x20 y "máximo" por la API.
  */
-export const SIMULATION_SPEEDS = [1, 2, 5, 10, 20] as const;
+export const SIMULATION_SPEEDS = [1, 2, 3] as const;
+
+/**
+ * Una velocidad se ofrece si el servidor puede sostener al menos esta fracción de
+ * ella: multiplicador × fracción ≤ multiplicadorMaximo. Con la 5D de 30 min el
+ * máximo estimado es x2,9, así que x3 se ofrece (logra ~97 % de lo elegido).
+ */
+export const REACHABLE_SPEED_FRACTION = 0.95;
 
 /**
  * Piso del tiempo de planificación al acelerar la 5D (ConfiguracionEscenario del

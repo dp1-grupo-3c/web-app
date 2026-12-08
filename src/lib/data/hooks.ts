@@ -315,18 +315,23 @@ export function usePlayback(mode: SimulationMode) {
 
 /**
  * Velocidad de la simulación en curso: la elegida (veces K; null = máximo), si
- * está en pausa y la que logra de verdad el servidor. `supported` es falso con
- * un servidor que aún no expone el control.
+ * está en pausa y la que logra de verdad el servidor, en veces K (`realSpeed`)
+ * y en veces el reloj de pared (`clockSpeed` = realSpeed × K). `supported` es
+ * falso con un servidor que aún no expone el control.
  */
 export function useSimulationPace(mode: SimulationMode) {
   const s = useStoreState();
   const own = matchesSim(s, mode);
   const c = own ? s.estado.corrida : null;
+  const realSpeed = own ? s.reproduccion.velocidadReal : null;
+  const k = c?.factorAceleracion;
   return {
     supported: c?.multiplicador !== undefined,
     multiplier: c?.multiplicador ?? null,
     paused: !!c?.pausada,
-    realSpeed: own ? s.reproduccion.velocidadReal : null,
+    realSpeed,
+    clockSpeed: realSpeed != null && k ? realSpeed * k : null,
+    maxMultiplier: c?.multiplicadorMaximo ?? null,
   };
 }
 
