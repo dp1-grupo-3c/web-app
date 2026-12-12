@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowRight, Truck } from "lucide-react";
+import { ArrowRight, CircleHelp, Truck } from "lucide-react";
 import { useState } from "react";
 import { createPortal } from "react-dom";
 import { OperationSummaryModal } from "@/components/simulation/OperationSummaryModal";
@@ -19,21 +19,25 @@ import type { UsedBands } from "@/lib/report";
  * del último plan está abierto; lo guarda la pantalla para que sobreviva al detener.
  * `hidden` oculta la tarjeta (con un panel abierto) sin cerrar el reporte.
  */
-export function DailyRunControl({ onConfigure, planOf, onPlanOf, bands, hidden = false }: { onConfigure: () => void; planOf: string | null; onPlanOf: (id: string | null) => void; bands: UsedBands; hidden?: boolean }) {
+export function DailyRunControl({ onConfigure, onHelp, planOf, onPlanOf, bands, hidden = false }: { onConfigure: () => void; onHelp?: () => void; planOf: string | null; onPlanOf: (id: string | null) => void; bands: UsedBands; hidden?: boolean }) {
   const { vista, cargado, running } = useOperacion();
   const dialog = planOf && <PlanDialog id={planOf} bands={bands} onClose={() => onPlanOf(null)} onNew={() => { onPlanOf(null); onConfigure(); }} />;
   if ((running && vista) || !cargado || hidden) return dialog;
 
-  const steps = ["Revisa la flota disponible", "Ajusta los rangos del semáforo", "Pulsa “Iniciar operación”"];
+  const steps = [
+    "Revisa la flota y, si hace falta, el semáforo y las averías",
+    "Pulsa “Iniciar operación”: arranca con la hora actual",
+    "Registra pedidos y averías desde la barra lateral",
+  ];
   return (
     <>
       <section aria-labelledby="ops-onboarding-title" className="absolute top-1/2 left-1/2 z-[4] flex w-[420px] max-w-[calc(100%-32px)] -translate-x-1/2 -translate-y-1/2 flex-col gap-3.5 rounded-[18px] border border-line-strong bg-panel/97 p-7 shadow-[0_20px_48px_rgb(0_0_0/0.45)]">
         <span className="grid size-12 place-items-center rounded-xl bg-pink/12 text-pink"><Truck className="size-[26px]" aria-hidden /></span>
         <h2 id="ops-onboarding-title" className="text-2xl leading-tight font-bold text-white">Prepara la operación diaria</h2>
         <p className="text-sm text-n300">
-          La operación arranca en la hora actual del servidor. Los paneles de pedidos, vehículos y métricas aparecen cuando está en curso.
+          Es la operación en tiempo real: el planificador asigna cada pedido que registres a un vehículo. Los paneles de pedidos, vehículos y métricas aparecen cuando está en curso.
         </p>
-        {vista && <p role="status" className="text-sm text-n100">Última operación: {vista.estado.toLowerCase()}.{vista.error ? ` ${vista.error}` : ""}</p>}
+        {vista && <p role="status" className="text-sm text-n100">Última operación: {ESTADO_OPERACION[vista.estado] ?? vista.estado.toLowerCase()}.{vista.error ? ` Motivo: ${vista.error}` : ""}</p>}
         <ol className="my-1 grid gap-2.5">
           {steps.map((s, i) => (
             <li key={s} className="flex items-center gap-3 text-sm text-n100">
@@ -44,11 +48,14 @@ export function DailyRunControl({ onConfigure, planOf, onPlanOf, bands, hidden =
         </ol>
         <Button block onClick={onConfigure}>Configurar operación <ArrowRight className="size-[18px]" aria-hidden /></Button>
         {vista && <Button block variant="outline" onClick={() => onPlanOf(vista.contextoId)}>Ver última planificación</Button>}
+        {onHelp && <Button block variant="text" size="sm" icon={<CircleHelp className="size-4" aria-hidden />} onClick={onHelp}>¿Primera vez? Ver la guía rápida</Button>}
       </section>
       {dialog}
     </>
   );
 }
+
+const ESTADO_OPERACION: Record<string, string> = { DETENIDA: "detenida por un usuario", FALLIDA: "se detuvo por un error", EN_CURSO: "en curso" };
 
 /** "Detener" de la barra superior, con confirmación; al detener se abre el reporte del último plan. */
 export function StopOperationButton({ onStopped }: { onStopped: (id: string) => void }) {

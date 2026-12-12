@@ -9,14 +9,16 @@ import { PanelSection } from "@/components/workspace/SidePanel";
 import { cn } from "@/lib/cn";
 import { clearMapPick, setMapPick, useMapPick } from "@/lib/map-pick";
 import { obtenerMundoPorDefecto } from "@/lib/backend/api";
-import type { VistaMundo } from "@/lib/backend/types";
+import { EJECUCION_OPERACION, type VistaMundo } from "@/lib/backend/types";
 import { useMundo } from "@/lib/data/hooks";
 import { cargarMundo, guardarMundo } from "@/lib/data/mundo";
 import { validateWorld, worldDraft, worldRequest, type WorldDraft } from "@/lib/validation";
 
 /**
  * Tamaño del mapa y ubicación y capacidad de los almacenes. Se bloquea con una
- * corrida activa: el mapa define los nodos que esa corrida está usando.
+ * simulación activa: el mapa define los nodos que esa corrida está usando.
+ * Durante la operación diaria se puede guardar, pero el cambio queda pendiente
+ * hasta la próxima ejecución.
  */
 export function WorldEditor({ locked, part }: { locked: boolean; part: "mapa" | "almacenes" }) {
   const { vista } = useMundo();
@@ -24,34 +26,63 @@ export function WorldEditor({ locked, part }: { locked: boolean; part: "mapa" | 
   // Cada vez que se abre: otra sesión pudo cambiarlo o iniciar una corrida.
   useEffect(() => { void cargarMundo(); }, []);
   if (!vista) return null;
+  const duringOps = vista.ejecucionActiva === EJECUCION_OPERACION;
   return (
     <>
-      <Form key={vista.version} vista={vista} part={part} locked={locked || !!vista.ejecucionActiva} onSaved={setSavedVersion} />
-      {savedVersion === vista.version && <Alert tone="ok" className="text-[13px]">Cambios guardados. Rigen desde la siguiente corrida.</Alert>}
+      {vista.pendiente && (
+        <Alert tone="warn" className="text-[13px]">
+          <b>Cambios pendientes.</b> El mapa y los almacenes guardados se aplicarán al iniciar la próxima operación o simulación; la operación en curso sigue con los actuales.
+        </Alert>
+      )}
+      <Form key={vista.version} vista={vista} part={part} locked={locked || (!!vista.ejecucionActiva && !duringOps)} duringOps={duringOps} onSaved={setSavedVersion} />
+      {savedVersion === vista.version && (
+        <Alert tone="ok" className="text-[13px]">{vista.pendiente ? "Cambios guardados para la próxima operación." : "Cambios guardados. Rigen desde la siguiente corrida."}</Alert>
+      )}
     </>
   );
 }
 
-function Form({ vista, part, locked, onSaved }: { vista: VistaMundo; part: "mapa" | "almacenes"; locked: boolean; onSaved: (version: number) => void }) {
+function Form({ vista, part, locked, duringOps, onSaved }: { vista: VistaMundo; part: "mapa" | "almacenes"; locked: boolean; duringOps: boolean; onSaved: (version: number) => void }) {
   const [draft, setDraft] = useState<WorldDraft>(() => worldDraft(vista));
   const [busy, setBusy] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   const pick = useMapPick();
   // Al cerrar el panel no queda el mapa esperando un clic.
   useEffect(() => clearMapPick, []);
   const errors = locked ? {} : validateWorld(draft);
   const invalid = Object.keys(errors).length > 0;
   const dirty = JSON.stringify(draft) !== JSON.stringify(worldDraft(vista));
+  // El mapa y los almacenes se validan juntos, pero cada pestaña muestra solo sus campos:
+  // los errores de la otra se listan aquí para que el botón deshabilitado tenga explicación.
+  const otherErrors = part === "mapa"
+    ? Object.entries(errors.warehouses ?? {}).map(([id, msg]) => `${draft.warehouses.find((w) => w.id === Number(id))?.name ?? `Almacén ${id}`}: ${msg}`)
+    : [errors.width && `Largo: ${errors.width}`, errors.height && `Ancho: ${errors.height}`].filter((m): m is string => !!m);
 
-  const change = (patch: Partial<WorldDraft>) => { setDraft((d) => ({ ...d, ...patch })); setSaveError(null); };
+  const change = (patch: Partial<WorldDraft>) => { setDraft((d) => ({ ...d, ...patch })); setSaveError(null); setNotice(null); };
   const changeWarehouse = (id: number, patch: Partial<WorldDraft["warehouses"][number]>) =>
     change({ warehouses: draft.warehouses.map((w) => (w.id === id ? { ...w, ...patch } : w)) });
 
-  // Solo rellena el borrador de la pestaña visible; se guarda con "Guardar cambios".
+  // Rellena el borrador de la pestaña visible; se guarda con "Guardar cambios". Si eso deja
+  // el conjunto inválido (p. ej. almacenes fuera del mapa por defecto), restaura también la
+  // otra parte: restaurar los valores por defecto siempre debe dejar algo que se pueda guardar.
   const restore = async () => {
     try {
       const d = worldDraft(await obtenerMundoPorDefecto());
-      change(part === "mapa" ? { width: d.width, height: d.height } : { warehouses: d.warehouses });
+      const patch: Partial<WorldDraft> = part === "mapa" ? { width: d.width, height: d.height } : { warehouses: d.warehouses };
+      const parcial = { ...draft, ...patch };
+      const completo = Object.keys(validateWorld(parcial)).length > 0;
+      const siguiente = completo ? d : parcial;
+      change(completo ? d : patch);
+      setNotice(
+        completo
+          ? part === "mapa"
+            ? "También se restauraron los almacenes: con las dimensiones por defecto quedaban fuera del mapa."
+            : "También se restauraron las dimensiones del mapa: los almacenes por defecto no cabían en el mapa actual."
+          : JSON.stringify(siguiente) === JSON.stringify(worldDraft(vista))
+            ? "Los valores por defecto ya son los guardados: no hay cambios que guardar."
+            : null,
+      );
     } catch (e) {
       setSaveError(e instanceof Error ? e.message : "No se pudieron cargar los valores por defecto.");
     }
@@ -69,8 +100,10 @@ function Form({ vista, part, locked, onSaved }: { vista: VistaMundo; part: "mapa
   return (
     <PanelSection title={part === "mapa" ? "Dimensiones del mapa" : "Ubicación de almacenes"} icon={part === "mapa" ? <MapIcon className="size-[18px]" aria-hidden /> : <Warehouse className="size-[18px]" aria-hidden />}>
       {locked
-        ? <Alert tone="info" className="text-[13px]">Hay una corrida activa: el mapa y los almacenes se pueden editar cuando termine.</Alert>
-        : <p className="text-xs leading-snug text-n500">Rige desde la siguiente corrida. Si achicas el mapa, los pedidos o bloqueos que queden fuera harán que el servidor rechace el inicio.</p>}
+        ? <Alert tone="info" className="text-[13px]">Hay una simulación en curso: el mapa y los almacenes se pueden editar cuando termine.</Alert>
+        : duringOps
+          ? <Alert tone="info" className="text-[13px]">La operación está en curso. Puedes guardar cambios, pero no se aplican en vivo: rigen al iniciar la próxima operación o simulación.</Alert>
+          : <p className="text-xs leading-snug text-n500">Rige desde la siguiente corrida. Si achicas el mapa, los pedidos o bloqueos que queden fuera harán que el servidor rechace el inicio.</p>}
       {part === "mapa" && <div className="grid grid-cols-2 gap-3">
         <Field label="Largo (km, eje X)" htmlFor="w-width" error={errors.width}>
           <NumberInput id="w-width" value={draft.width} min={1} disabled={locked} error={!!errors.width} onValueChange={(width) => change({ width })} />
@@ -112,9 +145,17 @@ function Form({ vista, part, locked, onSaved }: { vista: VistaMundo; part: "mapa
           </div>
         );
       })}
+      {!locked && otherErrors.length > 0 && (
+        <Alert tone="warn" className="text-[13px]">
+          <b>{part === "mapa" ? "Hay almacenes que no caben en estas dimensiones." : "Las dimensiones del mapa no son válidas."}</b>{" "}
+          Corrígelo en la pestaña {part === "mapa" ? "Almacenes" : "Mapa"} para poder guardar: {otherErrors.join(" · ")}
+        </Alert>
+      )}
+      {!locked && notice && <Alert tone="info" className="text-[13px]">{notice}</Alert>}
       {!locked && (
         <div className="flex flex-wrap gap-2">
-          <Button variant="outline" size="sm" icon={<Save className="size-4" aria-hidden />} onClick={save} loading={busy} loadingText="Guardando…" disabled={!dirty || invalid}>
+          <Button variant="outline" size="sm" icon={<Save className="size-4" aria-hidden />} onClick={save} loading={busy} loadingText="Guardando…" disabled={!dirty || invalid}
+            title={invalid ? "Corrige los errores para guardar." : !dirty ? "No hay cambios respecto de lo guardado." : undefined}>
             Guardar cambios
           </Button>
           <Button variant="text" size="sm" icon={<RotateCcw className="size-4" aria-hidden />} onClick={restore}>

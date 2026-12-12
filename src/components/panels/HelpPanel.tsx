@@ -1,4 +1,4 @@
-import { Activity, CircleAlert, CircleHelp, Database, Layers, Package, Settings, Truck, Users, Warehouse, type LucideIcon } from "lucide-react";
+import { Activity, CircleAlert, CircleHelp, Database, Gauge, Layers, Package, Settings, Truck, Users, Warehouse, type LucideIcon } from "lucide-react";
 import { Alert, Tile } from "@/components/ui/feedback";
 import { PanelSection, SidePanel } from "@/components/workspace/SidePanel";
 
@@ -6,10 +6,10 @@ type Audience = "operador" | "cliente" | "simulacion";
 
 const ITEMS: Record<Audience, [LucideIcon, string, string][]> = {
   operador: [
-    [Settings, "Configurar", "Antes de iniciar, ajusta la flota y el semáforo (%) e inicia la operación; el semáforo se puede cambiar en curso."],
-    [Database, "Datos", "Revisa los archivos del servidor y sube flota, bloqueos o mantenimiento."],
+    [Settings, "Configurar", "Ajusta flota, semáforo, averías y mapa, e inicia la operación. En curso, velocidad, semáforo y averías rigen al momento; cantidad de vehículos y mapa, desde la próxima operación."],
+    [Database, "Datos", "Revisa los archivos del servidor y sube flota, bloqueos o mantenimiento. En curso, los bloqueos y el mantenimiento rigen al momento."],
     [Truck, "Vehículos", "Ocupación, carga y avance de cada vehículo (con la operación en curso)."],
-    [Warehouse, "Almacenes", "Stock y ocupación de cada almacén; sin operación en curso, edita el mapa y los almacenes."],
+    [Warehouse, "Almacenes", "Stock y ocupación de cada almacén; edita su ubicación y capacidad (en curso, rige desde la próxima operación)."],
     [Activity, "Métricas", "Revisa tiempos de entrega, costos y ocupación del día."],
     [Users, "Clientes", "Registra personas naturales (DNI) y empresas (RUC)."],
     [Package, "Pedidos", "Registra pedidos con el DNI o RUC del cliente y busca los activos."],
@@ -22,6 +22,7 @@ const ITEMS: Record<Audience, [LucideIcon, string, string][]> = {
   ],
   simulacion: [
     [Settings, "Configurar", "Elige la fecha y hora de inicio, la flota, los semáforos y las averías."],
+    [Gauge, "Velocidad de la simulación", "En la barra superior: pausa, reanuda o acelera la corrida sin reiniciarla. Rige para todos los que la miran. x1 es la duración configurada (por ejemplo, 5 días en 30 min, unas 240 veces el reloj). Se ofrecen x1, x2 y x3, solo las que el planificador puede sostener: cada planificación conserva al menos 2 s para no provocar un colapso."],
     [Database, "Datos", "Revisa los archivos del servidor y sube flota, bloqueos o mantenimiento."],
     [Truck, "Vehículos", "Ocupación, carga y avance de cada vehículo, con filtros y orden."],
     [Warehouse, "Almacenes", "Stock, ocupación y pedidos de cada almacén; sin corrida activa, edita el mapa y los almacenes."],

@@ -2,6 +2,7 @@
 
 import { CircleCheck, FileText, Upload, Wrench, X } from "lucide-react";
 import { useRef, useState, type DragEvent } from "react";
+import { createPortal } from "react-dom";
 import { VEHICLE_META, VEHICLE_ORDER } from "@/components/domain/vehicle";
 import { Button, IconButton } from "@/components/ui/Button";
 import { RadioCardGroup, SegmentedControl } from "@/components/ui/choice";
@@ -11,7 +12,8 @@ import { useToast } from "@/components/ui/Toast";
 import { PanelSection, SidePanel } from "@/components/workspace/SidePanel";
 import { cn } from "@/lib/cn";
 import { BreakdownChip } from "@/components/ui/BreakdownChip";
-import { BREAKDOWN_COLOR, BREAKDOWN_TYPES } from "@/lib/constants";
+import { ConfirmCancelDialog } from "@/components/simulation/ConfirmCancelDialog";
+import { BREAKDOWN_COLOR, BREAKDOWN_TYPES, breakdownInfo } from "@/lib/constants";
 import { registerBreakdown, registerOperationBreakdown, uploadBreakdownFile } from "@/lib/data/actions";
 import type { BreakdownRecord, BreakdownType, VehiclePlates } from "@/lib/types";
 
@@ -34,13 +36,18 @@ export function BreakdownsPanel({ plates, recent, onClose, width, live = false }
   const inputRef = useRef<HTMLInputElement>(null);
   const noPlates = VEHICLE_ORDER.every((k) => plates[k].length === 0);
 
-  const submitOne = async () => {
+  // Registrar una avería no se puede deshacer: primero se confirma con su efecto.
+  const [confirming, setConfirming] = useState(false);
+  const askOne = () => {
     const e = { plate: plate ? undefined : "Elige la placa del vehículo.", type: type ? undefined : "Elige el tipo de avería." };
     setErrors(e);
-    if (e.plate || e.type) return;
+    if (!e.plate && !e.type) setConfirming(true);
+  };
+  const submitOne = async () => {
     setBusy(true);
     const res = await (live ? registerOperationBreakdown : registerBreakdown)({ plate, type: type as BreakdownType });
     setBusy(false);
+    setConfirming(false);
     if (!res.ok) return toast.error(res.message);
     toast.success(`Registramos la avería ${type} de ${plate}. Sus pedidos se reasignarán automáticamente.`);
     setPlate("");
@@ -75,7 +82,7 @@ export function BreakdownsPanel({ plates, recent, onClose, width, live = false }
       width={width}
       footer={
         tab === "individual" ? (
-          <Button block onClick={submitOne} loading={busy} loadingText="Registrando…" disabled={noPlates}>Registrar avería</Button>
+          <Button block onClick={askOne} loading={busy} loadingText="Registrando…" disabled={noPlates}>Registrar avería</Button>
         ) : (
           <Button block onClick={submitFile} loading={busy} loadingText="Enviando…" disabled={!file}>Enviar archivo</Button>
         )
@@ -159,6 +166,24 @@ export function BreakdownsPanel({ plates, recent, onClose, width, live = false }
           </ul>
         )}
       </PanelSection>
+      {confirming && type && createPortal(
+        <ConfirmCancelDialog
+          busy={busy}
+          onKeep={() => setConfirming(false)}
+          onConfirm={() => void submitOne()}
+          title={`¿Registrar la avería ${type} de ${plate}?`}
+          description={
+            <>
+              <p><b className="text-white">{type} · {breakdownInfo(type).name}:</b> {breakdownInfo(type).description}</p>
+              <p className="mt-2">El vehículo sale de servicio desde {live ? "ahora" : "el minuto actual de la simulación"} y sus pedidos se vuelven a planificar. No se puede deshacer.</p>
+            </>
+          }
+          keepLabel="Volver"
+          confirmLabel="Sí, registrar"
+          busyLabel="Registrando…"
+        />,
+        document.body,
+      )}
     </SidePanel>
   );
 }

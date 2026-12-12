@@ -105,12 +105,15 @@ export function breakdownDurationsFrom(averias: FichaAveria[] | undefined): Brea
   };
 }
 
+/** Primer error de las duraciones de avería, o null si todas son válidas. */
+export const validateBreakdownDurations = (d: BreakdownDurations) => BREAKDOWNS.map((k) => breakdownDuration(k, d[k])).find(Boolean) ?? null;
+
 /** Toda la configuración: primer error por sección, o null si es válida. */
 export function validateSimSettings(s: SimSettings): Partial<Record<"startTime" | "breakdowns" | "vehicleOccupancy" | "warehouseFill", string>> {
   const out: Partial<Record<"startTime" | "breakdowns" | "vehicleOccupancy" | "warehouseFill", string>> = {};
   const t = timeOfDay(s.startTime);
   if (t) out.startTime = t;
-  const b = BREAKDOWNS.map((k) => breakdownDuration(k, s.breakdownDurations[k])).find(Boolean);
+  const b = validateBreakdownDurations(s.breakdownDurations);
   if (b) out.breakdowns = b;
   const v = KINDS.map((k) => validateBands(s.vehicleOccupancy[k])?.message).find(Boolean);
   if (v) out.vehicleOccupancy = v;

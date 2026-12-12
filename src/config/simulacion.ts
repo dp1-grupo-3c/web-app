@@ -24,11 +24,16 @@ export const FLEET_LIMITS = {
   speed: { min: 0, minExclusive: true, max: 100_000, step: 1, decimals: 1 },
 } as const;
 
-/** Flota del enunciado (data_dp1/flota.txt), para cuando el servidor aún no informa la suya. */
+/**
+ * Flota con la que arranca cada simulación u operación nueva: la del conjunto de datos
+ * desplegado (despliegue/datos-publicados.zip, que ya solo trae flota.txt y el plan de
+ * mantenimiento, sin ventas ni bloqueos; flota.txt: 28 autos, 52 motos y 64
+ * bicicletas). Se envía al servidor al iniciar, así que debe coincidir con ese archivo.
+ */
 export const FLEET_DEFAULTS = {
-  auto: { quantity: 10, speed: 40 },
-  moto: { quantity: 15, speed: 25 },
-  bicicleta: { quantity: 12, speed: 12 },
+  auto: { quantity: 28, speed: 40 },
+  moto: { quantity: 52, speed: 25 },
+  bicicleta: { quantity: 64, speed: 12 },
 } as const;
 
 // ---- Simulación hasta el colapso -----------------------------------------
@@ -51,11 +56,12 @@ export const MAX_DATA_FILE_MB = 1;
 // ---- Validación de formularios ----------------------------------------------
 
 /**
- * Rango de fechas con datos para simular (data_dp1: ventas y bloqueos de
- * 2026-01 a 2028-12). Ningún endpoint lo expone todavía; si cambia el
- * dataset, ajustar aquí.
+ * Rango de fechas que admite el formulario de simulación. La solución se entrega
+ * sin ventas ni bloqueos: se cargan desde Datos (bloques A y B de la evaluación),
+ * y el rango cubre el conjunto publicado más reciente (2026-01 a 2030-12).
+ * Ningún endpoint lo expone todavía; si cambia el dataset, ajustar aquí.
  */
-export const DATA_DATE_RANGE = { from: "2026-01-01", to: "2028-12-31" } as const;
+export const DATA_DATE_RANGE = { from: "2026-01-01", to: "2030-12-31" } as const;
 
 /** Tope provisional de paquetes por pedido (el enunciado no fija uno). */
 export const MAX_PACKAGES_PER_ORDER = 1000;
@@ -100,6 +106,28 @@ export type BufferVariant = keyof typeof BUFFER_SIZE;
 export const DEFAULT_BUFFER_VARIANT: BufferVariant =
   process.env.NEXT_PUBLIC_BUFFER_VARIANT === "grande" ? "grande" : "pequeno";
 
+/**
+ * Velocidades de la simulación que ofrece la barra superior, en veces la base
+ * (x1 = la duración configurada de la 5D; en el colapso, el mismo K = 240).
+ * De ellas se muestran solo las que la corrida puede sostener (ver
+ * REACHABLE_SPEED_FRACTION). Deben estar en ServicioSimulacion.MULTIPLICADORES
+ * del backend, que acepta además x5, x10, x20 y "máximo" por la API.
+ */
+export const SIMULATION_SPEEDS = [1, 2, 3] as const;
+
+/**
+ * Una velocidad se ofrece si el servidor puede sostener al menos esta fracción de
+ * ella: multiplicador × fracción ≤ multiplicadorMaximo. Con la 5D de 30 min el
+ * máximo estimado es x2,9, así que x3 se ofrece (logra ~97 % de lo elegido).
+ */
+export const REACHABLE_SPEED_FRACTION = 0.95;
+
+/**
+ * Piso del tiempo de planificación al acelerar la 5D (ConfiguracionEscenario del
+ * backend): por eso la velocidad real puede quedar por debajo de la elegida.
+ */
+export const ACCELERATED_PLANNING_FLOOR_S = 2;
+
 /** Tiempo máximo del aviso "Cargando…" inicial: luego se reproduce lo que haya. */
 export const BUFFER_FILL_TIMEOUT_MS = 8000;
 
@@ -121,6 +149,19 @@ export const BURST_GAP_MS = 50;
  * quieto); con mucha se acorta (recupera el desfase), sin saltos.
  */
 export const PLAYBACK_CONTROL = { gain: 0.5, shrinkMin: 0.75, stretchMax: 1.5 } as const;
+
+/**
+ * Objetivo de la cola según la velocidad: el planificador detiene el envío de
+ * fotos mientras busca (≈4,5 s a x1; 2 s o algo más desde x2). La cola guarda
+ * fotos para cubrir 1,25 veces el hueco más largo medido entre llegadas, con
+ * BUFFER_SIZE como mínimo y este tope, para no alejar demasiado la vista del servidor.
+ */
+export const BUFFER_TARGET_MAX = 16;
+export const BUFFER_GAP_COVERAGE = 1.25;
+
+/** La velocidad real se promedia en esta ventana del servidor y se informa desde este lapso. */
+export const REAL_SPEED_WINDOW_MS = 30_000;
+export const REAL_SPEED_MIN_SPAN_MS = 10_000;
 
 /**
  * Velocidad de "alcance" tras registrar un cambio (avería) hasta mostrar el

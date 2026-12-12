@@ -158,7 +158,7 @@ test("un comando rechazado devuelve el motivo del servidor", async () => {
   api.averiaOperacion = async (_id, s) => ({ comandoId: s.solicitudId, estado: "ACEPTADO" });
   api.comandoOperacion = async (_id, comandoId) => ({ comandoId, estado: "RECHAZADO", error: "La unidad ya esta deshabilitada" });
   const result = await actions.registerOperationBreakdown({ plate: "TA01", type: "T2" });
-  assert.deepEqual(result, { ok: false, message: "La unidad ya esta deshabilitada" });
+  assert.deepEqual(result, { ok: false, message: "Ese vehículo ya está fuera de servicio (averiado o en mantenimiento). Elige otro." });
 });
 
 test("el semáforo se guarda en los parámetros de la operación, no en los globales", async () => {
@@ -166,10 +166,12 @@ test("el semáforo se guarda en los parámetros de la operación, no en los glob
   let cuerpo, globales = 0;
   api.cambiarSemaforo = async () => { globales++; };
   api.parametrosOperacion = async (_id, s) => { cuerpo = s; return { comandoId: s.solicitudId, estado: "APLICADO" }; };
-  const result = await actions.saveOperationTrafficLight({ redTo: 300, amberFrom: 300, amberTo: 600, greenFrom: 600 });
+  const result = await actions.saveOperationBands({ low: 30, high: 60 });
   assert.equal(result.ok, true);
   assert.equal(cuerpo.ambar, 300);
   assert.equal(cuerpo.verde, 600);
+  assert.equal(cuerpo.ocupacionAmbar, 25);
+  assert.equal(cuerpo.ocupacionRojo, 75);
   assert.equal(globales, 0);
 });
 
@@ -495,4 +497,25 @@ test("iniciar sin configuración ampliada conserva el comportamiento anterior", 
   assert.equal((await actions.startSimulation({ mode: "5d", ...input })).ok, true);
   assert.deepEqual(body, { tipo: "SIMULACION_5D", primerDia: "2026-09-01", ultimoDia: "2026-09-05" });
   assert.equal(store.getSnapshot().ajustesCorrida, null);
+});
+
+test("la velocidad de la simulación y la pausa van al servidor; si falla, la pausa local se deshace", async () => {
+  const { api, store, actions } = modules();
+  fakeApi(api);
+  assert.equal((await store.arrancar("5d", input)).ok, true);
+  const cuerpos = [];
+  api.ritmoCorrida = async (id, s) => {
+    cuerpos.push(s);
+    return { id, estado: "EN_CURSO", tipo: "SIMULACION_5D", multiplicador: s.maximo ? null : s.multiplicador ?? 1, pausada: !!s.pausada };
+  };
+  assert.deepEqual(await actions.setSimulationPace({ multiplier: 10 }), { ok: true });
+  assert.deepEqual(await actions.setSimulationPace({ multiplier: null }), { ok: true });
+  assert.deepEqual(await actions.setSimulationPace({ paused: true }), { ok: true });
+  assert.deepEqual(cuerpos, [{ multiplicador: 10 }, { maximo: true }, { pausada: true }]);
+  assert.equal(store.getSnapshot().estado.corrida.pausada, true);
+
+  api.ritmoCorrida = async () => { throw new api.ErrorServicio(409, "La corrida ya termino"); };
+  const r = await actions.setSimulationPace({ paused: false });
+  assert.deepEqual(r, { ok: false, message: "La corrida ya termino" });
+  assert.equal(store.getSnapshot().reproduccion.pausada, true, "el mapa vuelve a quedar en pausa, como en el servidor");
 });

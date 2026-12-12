@@ -1,6 +1,6 @@
 "use client";
 
-import { Building2, Clock, Crosshair, MapPin, Package, PackageCheck, Pin, Search, Truck, UserPlus, UserRound, Users } from "lucide-react";
+import { Building2, Clock, Crosshair, MapPin, Package, PackageCheck, Pin, Plus, Search, Truck, UserPlus, UserRound, Users } from "lucide-react";
 import { useEffect, useRef, useState, type Dispatch, type ReactNode, type SetStateAction } from "react";
 import { Button } from "@/components/ui/Button";
 import { Chip, RadioCardGroup, SegmentedControl } from "@/components/ui/choice";
@@ -168,7 +168,7 @@ export function OrdersPanel({ audience, orders, selectedId, onSelect, draft, onD
       {formMode ? (
         <OrderForm draft={draft} errors={errors} change={change} onDraftChange={onDraftChange} picking={picking} onTogglePick={onTogglePick} onRegisterClient={onRegisterClient} />
       ) : (
-        <OrdersList audience={audience} orders={orders} selectedId={selectedId} onSelect={onSelect} tracking={tracking} highlight={highlight ?? null} delivered={delivered} pinned={pinned ?? null} onPinChange={onPinChange} />
+        <OrdersList audience={audience} orders={orders} selectedId={selectedId} onSelect={onSelect} tracking={tracking} highlight={highlight ?? null} delivered={delivered} pinned={pinned ?? null} onPinChange={onPinChange} onNew={canRegister ? () => setTab("nuevo") : undefined} />
       )}
     </SidePanel>
   );
@@ -333,10 +333,12 @@ function parseHours(text: string): number | null {
   return Number.isInteger(n) && n >= 1 && n <= MAX_DELIVERED_HOURS ? n : null;
 }
 
-function OrdersList({ audience, orders: active, selectedId, onSelect, tracking, highlight, delivered, pinned, onPinChange }: {
+function OrdersList({ audience, orders: active, selectedId, onSelect, tracking, highlight, delivered, pinned, onPinChange, onNew }: {
   audience: OrdersPanelProps["audience"]; orders: Order[]; selectedId: string | null; onSelect: (id: string | null) => void;
   tracking?: ReadonlyMap<string, OrderTracking>; highlight: OrdersHighlight | null; delivered?: DeliveredFilter;
   pinned: PinnedOrder | null; onPinChange?: (order: Order | null) => void;
+  /** El operador registra los pedidos: el listado vacío lleva al formulario. */
+  onNew?: () => void;
 }) {
   const [query, setQuery] = useState("");
   const [urgentOnly, setUrgentOnly] = useState(false);
@@ -393,7 +395,7 @@ function OrdersList({ audience, orders: active, selectedId, onSelect, tracking, 
   if (active.length === 0 && !delivered && !pinned)
     return (
       <EmptyState icon={<Package className="size-8" aria-hidden />} title={client ? "Todavía no vemos pedidos" : "Aún no hay pedidos activos"}>
-        {client ? "Cuando tu pedido esté en camino, podrás buscarlo aquí por su número." : "Aparecerán aquí en cuanto el servidor los envíe."}
+        {client ? "Cuando tu pedido esté en camino, podrás buscarlo aquí por su número." : "Irán apareciendo según los datos de ventas, a medida que avance la simulación."}
       </EmptyState>
     );
 
@@ -459,7 +461,14 @@ function OrdersList({ audience, orders: active, selectedId, onSelect, tracking, 
                   {q ? <EmptyState icon={<Search className="size-7" aria-hidden />} title={`No encontramos pedidos con “${query}”.`}>Revisa el número e inténtalo nuevamente.</EmptyState>
                     : upcomingOn ? <EmptyState icon={<Truck className="size-7" aria-hidden />} title={`Ningún pedido se entrega en las próximas ${upcomingHours} h`}>Amplía el número de horas para ver más.</EmptyState>
                     : deliveredOn ? <EmptyState icon={<PackageCheck className="size-7" aria-hidden />} title={`Ningún pedido entregado en las últimas ${delivered.hours} h`}>Amplía el número de horas para ver más.</EmptyState>
-                    : <EmptyState icon={<Package className="size-7" aria-hidden />} title="Aún no hay pedidos activos">Aparecerán aquí en cuanto el servidor los envíe.</EmptyState>}
+                    : <EmptyState icon={<Package className="size-7" aria-hidden />} title="Aún no hay pedidos activos">
+                        {onNew ? (
+                          <span className="grid justify-items-center gap-3">
+                            Registra el primero: se planifica en segundos y lo verás aquí y en el mapa.
+                            <Button size="sm" variant="outline" icon={<Plus className="size-4" aria-hidden />} onClick={onNew}>Registrar pedido</Button>
+                          </span>
+                        ) : "Irán apareciendo según los datos de ventas, a medida que avance la simulación."}
+                      </EmptyState>}
                 </td>
               </tr>
             ) : (

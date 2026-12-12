@@ -33,10 +33,12 @@ const DEPART_HOURS = UPCOMING_DEPARTURES_WINDOW_MIN / 60;
  * configuración), stock, ocupación y movimiento de pedidos. Elegir uno lo
  * resalta en el mapa; elegirlo en el mapa lo resalta aquí (con scroll).
  */
-export function WarehousesPanel({ scope, settings, selectedId, onSelect, onClose, width, locked, onMapFilter }: {
+export function WarehousesPanel({ scope, settings, selectedId, onSelect, onClose, width, locked, editable = !locked, onMapFilter }: {
   scope: DataScope; settings: SimSettings; selectedId: string | null; onSelect: (id: string | null) => void; onClose: () => void; width: number;
-  /** Hay una corrida activa: el mapa y los almacenes no se pueden editar. */
+  /** Hay una corrida activa: el listado viene de sus fotografías. */
   locked: boolean;
+  /** Se muestra el editor de ubicación y capacidad; por defecto, sin corrida activa. */
+  editable?: boolean;
   /** Almacenes que el mapa debe dibujar según los chips de color (null = todos). */
   onMapFilter?: (ids: ReadonlySet<string> | null) => void;
 }) {
@@ -75,7 +77,7 @@ export function WarehousesPanel({ scope, settings, selectedId, onSelect, onClose
       {data.warehouses.length > 0 && rows.length === 0 ? (
         <EmptyState icon={<SearchX className="size-8" aria-hidden />} title="Ningún almacén cumple el filtro">Prueba con otro filtro o pulsa “Ver todos”.</EmptyState>
       ) : rows.length === 0 ? (
-        locked && <EmptyState icon={<WarehouseIcon className="size-8" aria-hidden />} title="Aún no hay almacenes">Aparecerán en cuanto el servidor envíe la primera fotografía.</EmptyState>
+        locked && <EmptyState icon={<WarehouseIcon className="size-8" aria-hidden />} title="Aún no hay almacenes">Aparecerán en unos segundos, cuando el servidor envíe el primer estado de la red.</EmptyState>
       ) : (
         <>
           <ul role="listbox" aria-label="Almacenes (elige uno para resaltarlo en el mapa)" className="grid grid-cols-1 gap-2">
@@ -95,7 +97,7 @@ export function WarehousesPanel({ scope, settings, selectedId, onSelect, onClose
           </p>
         </>
       )}
-      {!locked && <WorldEditor locked={false} part="almacenes" />}
+      {editable && <WorldEditor locked={false} part="almacenes" />}
       {selected && (
         <WarehouseDepartures
           key={`salidas-${selected.id}`}

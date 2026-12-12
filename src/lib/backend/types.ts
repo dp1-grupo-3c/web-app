@@ -152,6 +152,21 @@ export interface ResumenCorrida {
   motor: string;
   error: string | null;
   avisos: string[];
+  /** Velocidad de la simulación, veces la base (K); null = máximo. Ausente en servidores anteriores. */
+  multiplicador?: number | null;
+  pausada?: boolean;
+  /**
+   * Multiplicador más alto que el reloj puede sostener con el presupuesto de planificación;
+   * los mayores quedan limitados por el planificador. Ausente en servidores anteriores.
+   */
+  multiplicadorMaximo?: number | null;
+}
+
+/** Cuerpo de PUT /api/simulaciones/{id}/ritmo: lo que no llega conserva su valor. */
+export interface SolicitudRitmo {
+  multiplicador?: number;
+  maximo?: boolean;
+  pausada?: boolean;
 }
 
 export interface ResultadoSimulacion {
@@ -307,9 +322,14 @@ export interface VistaMundo {
   version: number;
   mapa: { largoKm: number; anchoKm: number };
   almacenes: AlmacenMundo[];
-  /** Tipo de la ejecución en curso, que impide editar. */
+  /** Tipo de la ejecución en curso: una simulación impide editar; la operación diaria deja el cambio pendiente. */
   ejecucionActiva: string | null;
+  /** Hay un cambio guardado que rige desde la próxima ejecución. */
+  pendiente?: boolean;
 }
+
+/** Valor de `ejecucionActiva` mientras corre la operación diaria. */
+export const EJECUCION_OPERACION = "operaciones diarias";
 
 export interface SolicitudMundo {
   mapa: { largoKm: number; anchoKm: number };
@@ -451,6 +471,8 @@ export interface ParametrosOperacionInstantanea {
   minutosTrasvase: number;
   umbralSemaforoAmbar: number;
   umbralSemaforoVerde: number;
+  umbralOcupacionAmbar?: number;
+  umbralOcupacionRojo?: number;
   version: number;
 }
 
@@ -550,6 +572,9 @@ export interface SolicitudParametrosOperacion {
   velocidades?: Partial<Record<TipoUnidad, number>>;
   ambar?: number;
   verde?: number;
+  /** Ocupación de la flota en %: ámbar y rojo desde estos valores; van juntos. */
+  ocupacionAmbar?: number;
+  ocupacionRojo?: number;
 }
 
 // ---- Clientes (/api/clientes) ----------------------------------------------

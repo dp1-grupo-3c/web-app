@@ -14,12 +14,16 @@ import * as api from "@/lib/backend/api";
 import { ErrorServicio } from "@/lib/backend/api";
 import { abrirCanal, type EstadoCanal } from "@/lib/backend/canal";
 import { esFinal, inicial, reducir, type Accion, type EstadoSim } from "@/lib/backend/estado";
-import type { InstantaneaSimulacion, RespuestaAveria, RespuestaSalud, VistaAlmacen, VistaParametros } from "@/lib/backend/types";
+import type { InstantaneaSimulacion, RespuestaAveria, RespuestaSalud, ResumenCorrida, VistaAlmacen, VistaParametros } from "@/lib/backend/types";
 import {
   BACKEND_ACCEPTS,
   BUFFER_FILL_TIMEOUT_MS,
   BUFFER_SIZE,
   BURST_GAP_MS,
+  BUFFER_GAP_COVERAGE,
+  BUFFER_TARGET_MAX,
+  REAL_SPEED_MIN_SPAN_MS,
+  REAL_SPEED_WINDOW_MS,
   CATCHUP_RATE,
   COLLAPSE_SNAPSHOT_MINUTES,
   DEFAULT_BUFFER_VARIANT,
@@ -38,7 +42,7 @@ import { filaPedidoToFirstLate, fleetToFlotaBody, TIPO_POR_KIND, TIPO_POR_MODO, 
 import { SIMULATION_DAYS_5D } from "@/lib/constants";
 import { changedBreakdownRequests, runStartFields } from "@/lib/sim-settings";
 import { addDays, parseISODate, toISODate } from "@/lib/format";
-import type { FirstLateOrder, FleetCount, FleetSettings, SimSettings, SimulationMode, TrafficLight, VehicleKind } from "@/lib/types";
+import type { BreakdownDurations, FirstLateOrder, FleetCount, FleetSettings, SimSettings, SimulationMode, TrafficLight, VehicleKind } from "@/lib/types";
 
 type Result<T = undefined> = { ok: true; data?: T } | { ok: false; message: string };
 
@@ -55,6 +59,10 @@ export interface Reproduccion {
   variante: BufferVariant;
   /** Desfase esperado del buffer respecto del servidor, en ms reales. */
   retrasoMs: number;
+  /** El mapa está congelado: la corrida está en pausa (o se está pausando). */
+  pausada: boolean;
+  /** Velocidad real que logra el servidor, en veces K (null mientras no se pueda medir). */
+  velocidadReal: number | null;
 }
 
 /**
@@ -102,7 +110,7 @@ const initialStore: Store = {
   firstLateOrder: null,
   firstLateOrderFor: null,
   cantidadesFlota: null,
-  reproduccion: { instantanea: null, duracionMs: 0, fase: "inactiva", enCola: 0, objetivo: BUFFER_SIZE[DEFAULT_BUFFER_VARIANT], variante: DEFAULT_BUFFER_VARIANT, retrasoMs: 0 },
+  reproduccion: { instantanea: null, duracionMs: 0, fase: "inactiva", enCola: 0, objetivo: BUFFER_SIZE[DEFAULT_BUFFER_VARIANT], variante: DEFAULT_BUFFER_VARIANT, retrasoMs: 0, pausada: false, velocidadReal: null },
   cambiosPendientes: [],
   recorridos: emptyTripLog(),
   ajustesCorrida: null,
@@ -143,7 +151,9 @@ function dispatch(a: Accion) {
   const foto = a.t === "ws" ? (a.m.tipo === "instantanea" ? a.m.carga : null) : a.t === "detalle" ? a.d.instantanea : null;
   const id = a.t === "ws" ? a.m.corrida : a.t === "detalle" ? a.d.corrida.id : null;
   if (foto && id === next.idActual) pb = playback.receive(pb, foto, pbConfig());
-  if (esFinal(next.corrida?.estado) || next.resultado) pb = playback.markEnded(pb);
+  if (!nuevaCorrida) seguirRitmo(prev.corrida, next.corrida);
+  else if (next.corrida?.pausada) pb = playback.pause(pb, Date.now());
+  if (esFinal(next.corrida?.estado) || next.resultado) pb = playback.resume(playback.markEnded(pb), Date.now());
   set({
     estado: next,
     ...(nuevaCorrida ? { averiasSesion: [], firstLateOrder: null, firstLateOrderFor: null, cambiosPendientes: [] } : {}),
@@ -179,7 +189,25 @@ const pbConfig = (): playback.PlaybackConfig => ({
   rateWindow: PLAYBACK_RATE_WINDOW,
   fallbackMsPerMinute: FALLBACK_MS_PER_SIM_MINUTE,
   burstGapMs: BURST_GAP_MS,
+  targetMax: BUFFER_TARGET_MAX,
+  gapCoverage: BUFFER_GAP_COVERAGE,
+  speedWindowMs: REAL_SPEED_WINDOW_MS,
+  speedMinSpanMs: REAL_SPEED_MIN_SPAN_MS,
 });
+
+/**
+ * La velocidad o la pausa de la corrida cambió (en esta sesión o en otra): el
+ * mapa se congela o sigue, y el ritmo medido se vuelve a estimar.
+ */
+function seguirRitmo(antes: ResumenCorrida | null | undefined, ahora: ResumenCorrida | null | undefined) {
+  if (!antes || !ahora || antes.id !== ahora.id) return;
+  if (ahora.pausada !== antes.pausada) pb = ahora.pausada ? playback.pause(pb, Date.now()) : playback.resume(pb, Date.now());
+  const de = antes.multiplicador, a = ahora.multiplicador;
+  if (de === undefined || a === undefined || de === a) return;
+  // Lo que el servidor generó hasta el minuto del cambio (más una foto en tránsito) iba con la velocidad anterior.
+  const desde = ahora.minutoSimulado + (ahora.minutosEntreFotografias ?? 0);
+  pb = playback.rebaseRate(pb, pbConfig(), de != null && a != null ? a / de : null, Date.now(), desde);
+}
 
 function reiniciarReproduccion(id: string | null) {
   pb = id ? playback.start(id, Date.now(), pbConfig()) : playback.idle();
@@ -200,14 +228,24 @@ function publicarReproduccion() {
     duracionMs: pb.durationMs,
     fase: pb.phase === "idle" ? "inactiva" : pb.phase === "filling" ? "llenando" : "reproduciendo",
     enCola: pb.queue.length,
-    objetivo: cfg.target,
+    objetivo: playback.targetFrames(pb, cfg),
     variante,
     retrasoMs: playback.expectedLagMs(pb, cfg),
+    pausada: pb.pausedAt != null,
+    velocidadReal: velocidadReal(cfg),
   };
   // El registro de recorridos sigue a la foto que se muestra (no a la última recibida).
   const recorridos = next.instantanea && next.instantanea !== r.instantanea ? registrarRecorridos(next.instantanea) : state.recorridos;
-  if (next.instantanea === r.instantanea && next.fase === r.fase && next.enCola === r.enCola && next.objetivo === r.objetivo && next.variante === r.variante && Math.round(next.retrasoMs / 1000) === Math.round(r.retrasoMs / 1000)) return;
+  const mismaVelocidad = (next.velocidadReal == null) === (r.velocidadReal == null) && Math.abs((next.velocidadReal ?? 0) - (r.velocidadReal ?? 0)) < 0.01;
+  if (next.instantanea === r.instantanea && next.fase === r.fase && next.enCola === r.enCola && next.objetivo === r.objetivo && next.variante === r.variante && Math.round(next.retrasoMs / 1000) === Math.round(r.retrasoMs / 1000) && next.pausada === r.pausada && mismaVelocidad) return;
   set({ reproduccion: next, recorridos });
+}
+
+/** Minutos simulados por minuto real que logra el servidor, en veces K; null sin medición propia. */
+function velocidadReal(cfg: playback.PlaybackConfig): number | null {
+  const k = state.estado.corrida?.factorAceleracion;
+  const ms = playback.realMsPerMinute(pb, cfg);
+  return k && ms ? 60_000 / ms / k : null;
 }
 
 function registrarRecorridos(foto: InstantaneaSimulacion): TripLog {
@@ -436,6 +474,36 @@ export async function cancelar(idEsperado?: string): Promise<Result> {
   }
 }
 
+/**
+ * Velocidad de la simulación (veces K; null = máximo) y pausa. La pausa congela
+ * el mapa al momento, sin esperar al servidor; si el servidor la rechaza se
+ * deshace. Rige para todas las sesiones, que la reciben por el canal.
+ */
+export async function cambiarRitmo(cambio: { multiplicador?: number | null; pausada?: boolean }): Promise<Result> {
+  const id = state.estado.idActual;
+  if (!id || esFinal(state.estado.corrida?.estado)) return { ok: false, message: "No hay ninguna simulación en curso." };
+  const antes = pb;
+  if (cambio.pausada !== undefined) {
+    pb = cambio.pausada ? playback.pause(pb, Date.now()) : playback.resume(pb, Date.now());
+    publicarReproduccion();
+  }
+  const cuerpo = {
+    ...(cambio.multiplicador === null ? { maximo: true } : cambio.multiplicador !== undefined ? { multiplicador: cambio.multiplicador } : {}),
+    ...(cambio.pausada !== undefined ? { pausada: cambio.pausada } : {}),
+  };
+  try {
+    const r = await api.ritmoCorrida(id, cuerpo);
+    dispatch({ t: "ws", m: { tipo: "corrida", corrida: id, carga: r } });
+    return { ok: true };
+  } catch (e) {
+    if (cambio.pausada !== undefined && pb.runId === antes.runId) {
+      pb = cambio.pausada ? playback.resume(pb, Date.now()) : playback.pause(pb, Date.now());
+      publicarReproduccion();
+    }
+    return { ok: false, message: msg(e) };
+  }
+}
+
 export async function registrarAveria(placa: string, tipo: 1 | 2 | 3): Promise<Result> {
   const id = state.estado.idActual;
   if (!id) return { ok: false, message: "No hay ninguna corrida activa." };
@@ -476,6 +544,16 @@ export async function cargarAveriasMasivo(archivo: File): Promise<Result<{ regis
  * (existe); las cantidades, el endpoint propuesto PUT /parametros/flota
  * (TODO backend, ver api.cambiarFlota). Solo se envía lo que cambió.
  */
+/** Solo envía los tipos de avería que cambian respecto de lo vigente en el servidor. */
+export async function guardarAverias(d: BreakdownDurations): Promise<Result> {
+  try {
+    for (const s of changedBreakdownRequests(d, state.parametros?.averias)) set({ parametros: await api.cambiarAverias(s) });
+    return { ok: true };
+  } catch (e) {
+    return { ok: false, message: msg(e) };
+  }
+}
+
 export async function guardarFlota(next: FleetSettings, prev: FleetSettings): Promise<Result> {
   const kinds = Object.keys(TIPO_POR_KIND) as VehicleKind[];
   const speeds = kinds.filter((k) => next[k].speed !== prev[k].speed);

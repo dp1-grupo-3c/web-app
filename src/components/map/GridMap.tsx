@@ -80,11 +80,13 @@ type GridMapProps = {
   focusOrder?: { id: string; destination: Coord; delivered: boolean } | null;
   /** Clic en una parada del vehículo elegido: abre ese pedido en el panel de pedidos. */
   onOpenOrder?: (orderId: string) => void;
+  /** Simulación en pausa: los vehículos se detienen donde están. */
+  paused?: boolean;
 };
 
 const NO_EMPHASIS: NonNullable<GridMapProps["emphasis"]> = {};
 
-export function GridMap({ snapshot: fullSnapshot, orders = [], knownDestinations, trafficLight, layers, neutralWarehouses = false, highlight, selected, onSelect, pickMode: pickProp, onPick: onPickProp, onCancelPick: onCancelProp, emptyMessage, status, vehicleBands = DEFAULT_VEHICLE_BANDS, emphasis = NO_EMPHASIS, warehouseFillBands, filter, focusOrder, onOpenOrder }: GridMapProps) {
+export function GridMap({ snapshot: fullSnapshot, orders = [], knownDestinations, trafficLight, layers, neutralWarehouses = false, highlight, selected, onSelect, pickMode: pickProp, onPick: onPickProp, onCancelPick: onCancelProp, emptyMessage, status, vehicleBands = DEFAULT_VEHICLE_BANDS, emphasis = NO_EMPHASIS, warehouseFillBands, filter, focusOrder, onOpenOrder, paused = false }: GridMapProps) {
   // Un panel (p. ej. Almacenes) puede pedir una intersección sin pasar por la pantalla.
   const request = useMapPick();
   const pickMode = pickProp || !!request;
@@ -117,7 +119,7 @@ export function GridMap({ snapshot: fullSnapshot, orders = [], knownDestinations
   const [hoveredStop, setHoveredStop] = useState<string | null>(null);
   const hoverStop = (key: string) => (on: boolean) => setHoveredStop((h) => (on ? key : h === key ? null : h));
   const ready = size.w > 0 && size.h > 0;
-  const motion = useVehicleMotion(snapshot.vehicles, snapshot.sample, snapshot.blockages);
+  const motion = useVehicleMotion(snapshot.vehicles, snapshot.sample, snapshot.blockages, paused);
   // Bloqueos vigentes en el minuto que muestra la animación, no en el de la foto
   // más reciente: los vehículos se animan una foto por detrás.
   const shownMinute = motion.minute == null ? undefined : Math.floor(motion.minute);
