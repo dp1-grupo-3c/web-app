@@ -26,7 +26,8 @@ export const FLEET_LIMITS = {
 
 /**
  * Flota con la que arranca cada simulación u operación nueva: la del conjunto de datos
- * desplegado (despliegue/datos-publicados.zip, flota.txt: 28 autos, 52 motos y 64
+ * desplegado (despliegue/datos-publicados.zip, que ya solo trae flota.txt y el plan de
+ * mantenimiento, sin ventas ni bloqueos; flota.txt: 28 autos, 52 motos y 64
  * bicicletas). Se envía al servidor al iniciar, así que debe coincidir con ese archivo.
  */
 export const FLEET_DEFAULTS = {
@@ -55,11 +56,12 @@ export const MAX_DATA_FILE_MB = 1;
 // ---- Validación de formularios ----------------------------------------------
 
 /**
- * Rango de fechas con datos para simular (data_dp1: ventas y bloqueos de
- * 2026-01 a 2028-12). Ningún endpoint lo expone todavía; si cambia el
- * dataset, ajustar aquí.
+ * Rango de fechas que admite el formulario de simulación. La solución se entrega
+ * sin ventas ni bloqueos: se cargan desde Datos (bloques A y B de la evaluación),
+ * y el rango cubre el conjunto publicado más reciente (2026-01 a 2030-12).
+ * Ningún endpoint lo expone todavía; si cambia el dataset, ajustar aquí.
  */
-export const DATA_DATE_RANGE = { from: "2026-01-01", to: "2028-12-31" } as const;
+export const DATA_DATE_RANGE = { from: "2026-01-01", to: "2030-12-31" } as const;
 
 /** Tope provisional de paquetes por pedido (el enunciado no fija uno). */
 export const MAX_PACKAGES_PER_ORDER = 1000;
