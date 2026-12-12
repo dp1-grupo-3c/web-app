@@ -30,6 +30,8 @@
   --color-breakdown-severe: #a50f2a;
   --color-warning: #fdc045;
   --color-success: #27e040;
+  /* Mantenimiento preventivo: azul, fuera del semáforo y de los colores de avería y de flota. */
+  --color-maintenance: #4d8bff;
 
   /* Subtext */
   --color-n900: #626c7a;

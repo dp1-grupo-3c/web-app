@@ -1,13 +1,13 @@
 "use client";
 
-import { Crosshair, Flag, Focus, Hourglass, MapPin as MapPinIcon, Minus, Package, PackageCheck, Pin, Plus, Utensils } from "lucide-react";
+import { Crosshair, Flag, Focus, Hourglass, MapPin as MapPinIcon, Minus, Package, PackageCheck, Pin, Plus, Utensils, Wrench } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type PointerEvent, type ReactNode } from "react";
 import { Button, ControlButton } from "@/components/ui/Button";
 import { cn } from "@/lib/cn";
 import { BLOCKAGE_BLINK_PERIOD_MS, VEHICLE_OCCUPANCY_DEFAULTS } from "@/config/simulacion";
 import { blockageSchedule, endingIn } from "@/lib/blockage";
 import { VEHICLE_META } from "@/components/domain/vehicle";
-import { GRID } from "@/lib/constants";
+import { GRID, MAINTENANCE_COLOR } from "@/lib/constants";
 import { useMundo } from "@/lib/data/hooks";
 import { formatCoord } from "@/lib/format";
 import { clearMapPick, setMapPick, useMapPick } from "@/lib/map-pick";
@@ -155,7 +155,8 @@ export function GridMap({ snapshot: fullSnapshot, orders = [], knownDestinations
   };
   const selectedVehicle = selected?.type === "vehicle" ? snapshot.vehicles.find((v) => v.id === selected.id) : undefined;
   const destinations = selectedVehicle ? assignedDestinations(selectedVehicle, orders, knownDestinations) : [];
-  const finalDestination = selectedVehicle?.route?.pending.at(-1);
+  // En mantenimiento el vehículo no circula: no se marca un destino final aunque quede un tramo residual.
+  const finalDestination = selectedVehicle?.status === "en_mantenimiento" ? undefined : selectedVehicle?.route?.pending.at(-1);
   // Vehículos que llevan el pedido fijado según la foto mostrada; valor = viaje en que lo entregan.
   const carrierTrip = new Map(focusOrder ? orderCarriers(snapshot.vehicles, focusOrder.id).map((c) => [c.vehicle.id, c.trip]) : []);
   const warehouseStops = snapshot.warehouses.map((w) => w.position);
@@ -452,14 +453,22 @@ export function GridMap({ snapshot: fullSnapshot, orders = [], knownDestinations
             const fleet = snapshot.vehicles.filter((v) => atWarehouse(v)?.id === w.id);
             if (!fleet.length) return null;
             const feeding = fleet.filter((v) => v.status === "en_alimentacion").length;
+            const maintenance = fleet.filter((v) => v.status === "en_mantenimiento").length;
+            const width = feeding ? 80 : 38;
             const [x, y] = project(g, w.position);
-            const label = `${w.name}: ${fleet.length} vehículos, ${feeding} en pausa de alimentación. Ver vehículos.`;
+            const label = `${w.name}: ${fleet.length} vehículos, ${feeding} en pausa de alimentación${maintenance ? `, ${maintenance} en mantenimiento preventivo` : ""}. Ver vehículos.`;
             const open = () => onSelect({ type: "warehouse", id: w.id });
             return <g key={`fleet-${w.id}`} data-pin transform={`translate(${x + WAREHOUSE_HALF - 10} ${y - WAREHOUSE_HALF - 20})`} role="button" tabIndex={0} aria-label={label} onClick={open} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); open(); } }} className="cursor-pointer outline-none hover:brightness-110 focus-visible:brightness-125">
               <title>{label}</title>
-              <rect width={feeding ? 80 : 38} height={26} rx={8} fill={feeding ? "var(--color-warning)" : "#dbe4ef"} stroke="#10161c" strokeWidth={2} />
+              <rect width={width} height={26} rx={8} fill={feeding ? "var(--color-warning)" : "#dbe4ef"} stroke="#10161c" strokeWidth={2} />
               <text x={19} y={18} textAnchor="middle" fontSize={13} fontWeight={700} fill="#161d25">{fleet.length}</text>
               {feeding > 0 && <><Utensils x={36} y={6} size={14} color="#161d25" aria-hidden /><text x={63} y={18} textAnchor="middle" fontSize={12} fill="#161d25">{feeding}</text></>}
+              {/* Mantenimiento preventivo: insignia azul aparte, con la llave y cuántos vehículos hay. */}
+              {maintenance > 0 && <g transform={`translate(${width + 4} 0)`}>
+                <rect width={46} height={26} rx={8} fill={MAINTENANCE_COLOR.color} stroke="#10161c" strokeWidth={2} />
+                <Wrench x={7} y={6} size={14} color={MAINTENANCE_COLOR.glyph} aria-hidden />
+                <text x={33} y={18} textAnchor="middle" fontSize={13} fontWeight={700} fill={MAINTENANCE_COLOR.glyph}>{maintenance}</text>
+              </g>}
             </g>;
           })}
 

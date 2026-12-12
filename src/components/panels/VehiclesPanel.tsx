@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowDownWideNarrow, ArrowUpNarrowWide, CircleDashed, Clock, Flag, House, Package, Pin, Route, Search, Truck } from "lucide-react";
+import { ArrowDownWideNarrow, ArrowUpNarrowWide, CircleDashed, Clock, Flag, House, Package, Pin, Route, Search, Truck, Wrench } from "lucide-react";
 import { memo, useEffect, useRef, useState } from "react";
 import { VEHICLE_META } from "@/components/domain/vehicle";
 import { VEHICLE_STATUS_LABEL } from "@/components/map/layers";
@@ -9,10 +9,11 @@ import { Chip, SegmentedControl } from "@/components/ui/choice";
 import { EmptyState, Meter } from "@/components/ui/feedback";
 import { ErrorMessage, TextInput } from "@/components/ui/form";
 import { Pagination } from "@/components/ui/Pagination";
+import { MaintenanceChip } from "@/components/ui/MaintenanceChip";
 import { TONE_ICON, ToneBadge } from "@/components/ui/ToneBadge";
 import { PanelSection, SidePanel } from "@/components/workspace/SidePanel";
 import { cn } from "@/lib/cn";
-import { TONE_COLOR, TONE_LABEL } from "@/lib/constants";
+import { MAINTENANCE_COLOR, TONE_COLOR, TONE_LABEL } from "@/lib/constants";
 import { useSimulationRows } from "@/lib/data/hooks";
 import { formatSimClock as simClock, type VehicleRow } from "@/lib/data/selectors";
 import { formatDuration } from "@/lib/format";
@@ -30,9 +31,14 @@ const SORTS: { value: SortKey; label: string; key: (r: VehicleRow) => number | n
   { value: "traveled", label: "Recorrido", key: (r) => r.traveledKm },
 ];
 const TONES: StatusTone[] = ["ok", "warn", "crit"];
-/** Semáforo de ocupación o "vacío" (sin carga a bordo); un vacío no cuenta en ningún color. */
-type Filter = StatusTone | "empty";
-const isEmpty = (r: VehicleRow) => r.empty;
+/**
+ * Semáforo de ocupación, "vacío" (sin carga a bordo, en servicio) o "mantenimiento"
+ * (mantenimiento preventivo). Un vacío no cuenta en ningún color, y un vehículo en
+ * mantenimiento solo cuenta en el suyo.
+ */
+type Filter = StatusTone | "empty" | "maintenance";
+const inMaintenance = (r: VehicleRow) => r.status === "en_mantenimiento";
+const isEmpty = (r: VehicleRow) => r.empty && !inMaintenance(r);
 const PAGE_SIZES = [4, 6, 8];
 const PHASES: [PhaseFilter, string][] = [["todas", "Todas"], ["llegando", "Llegando"], ["saliendo", "Saliendo"]];
 const PHASE_TEXT = { llegando: "llegando", saliendo: "saliendo" } as const;
@@ -62,7 +68,7 @@ export function VehiclesPanel({ scope, settings, selectedId, onSelect, pinnedId,
 }) {
   const data = useSimulationRows(scope, settings);
   const [tones, setTones] = useState<ReadonlySet<Filter>>(() => new Set());
-  const matchesTone = (r: VehicleRow) => (r.tone != null && tones.has(r.tone)) || (tones.has("empty") && isEmpty(r));
+  const matchesTone = (r: VehicleRow) => (r.tone != null && tones.has(r.tone)) || (tones.has("empty") && isEmpty(r)) || (tones.has("maintenance") && inMaintenance(r));
   useReportMapFilter(idsMatching(data.vehicles, tones.size > 0, matchesTone, pinnedId), onMapFilter);
   const [bands, setBands] = useState<ReadonlySet<DistanceBand>>(() => new Set());
   // Búsqueda por distancia: referencia, unidad, máximo y llegada o salida.
@@ -102,7 +108,7 @@ export function VehiclesPanel({ scope, settings, selectedId, onSelect, pinnedId,
   return (
     <SidePanel title="Vehículos" subtitle="Ocupación, carga y avance de cada unidad." onClose={onClose} width={width}>
       <PanelSection title="Filtros" icon={<Search className="size-[18px]" aria-hidden />}>
-        <div role="group" aria-label="Filtrar por semáforo de ocupación o vehículos vacíos" className="flex flex-wrap gap-1.5">
+        <div role="group" aria-label="Filtrar por semáforo de ocupación, vehículos vacíos o en mantenimiento" className="flex flex-wrap gap-1.5">
           {TONES.map((t) => {
             const Icon = TONE_ICON[t];
             return (
@@ -113,6 +119,9 @@ export function VehiclesPanel({ scope, settings, selectedId, onSelect, pinnedId,
           })}
           <Chip on={tones.has("empty")} onClick={() => { setTones((s) => toggleIn(s, "empty")); reset(); }}>
             <CircleDashed className="size-3.5 text-n400" aria-hidden />Vacío <span className="text-n500 tabular-nums">{count(isEmpty)}</span>
+          </Chip>
+          <Chip on={tones.has("maintenance")} onClick={() => { setTones((s) => toggleIn(s, "maintenance")); reset(); }}>
+            <Wrench className="size-3.5" style={{ color: MAINTENANCE_COLOR.color }} aria-hidden />Mantenimiento <span className="text-n500 tabular-nums">{count(inMaintenance)}</span>
           </Chip>
         </div>
         <div role="group" aria-label="Filtrar por distancia restante al destino" className="grid gap-1.5">
@@ -214,6 +223,7 @@ const VehicleItem = memo(function VehicleItem({ row: r, selected, reveal, onReve
   const { label, Icon, color } = VEHICLE_META[r.kind];
   const pct = Number.isFinite(r.occupancy) ? `${Math.round(r.occupancy)} %` : "—";
   const toggle = () => onSelect(selected ? null : r.id);
+  const maintenance = r.status === "en_mantenimiento";
   return (
     <li
       ref={ref}
@@ -226,13 +236,13 @@ const VehicleItem = memo(function VehicleItem({ row: r, selected, reveal, onReve
       className={cn(
         "grid min-w-0 cursor-pointer content-start gap-2 overflow-hidden rounded-xl border bg-night p-3 text-[13px] outline-none hover:border-n900 focus-visible:border-warning",
         CARD_HEIGHT,
-        selected ? "border-pink shadow-[inset_3px_0_0_var(--color-pink)]" : "border-line",
+        selected ? "border-pink shadow-[inset_3px_0_0_var(--color-pink)]" : maintenance ? "border-maintenance/60 shadow-[inset_3px_0_0_var(--color-maintenance)]" : "border-line",
       )}
     >
       <div className="flex h-6 items-center gap-2 leading-6">
         <Icon className="size-4 shrink-0" style={{ color }} aria-hidden />
         <b className="min-w-0 truncate text-white">{r.plate}</b>
-        <span className="ml-auto flex shrink-0 items-center gap-1.5"><b className="text-white tabular-nums">{pct}</b><ToneBadge tone={r.tone} empty={r.empty} /></span>
+        <span className="ml-auto flex shrink-0 items-center gap-1.5"><b className="text-white tabular-nums">{pct}</b>{maintenance ? <MaintenanceChip short /> : <ToneBadge tone={r.tone} empty={r.empty} />}</span>
         {/* Solo hay un fijado: fijar otro reemplaza al anterior. */}
         <button
           type="button"
@@ -246,7 +256,9 @@ const VehicleItem = memo(function VehicleItem({ row: r, selected, reveal, onReve
           <Pin className="size-4" fill={pinned ? "currentColor" : "none"} aria-hidden />
         </button>
       </div>
-      <p className="h-4 truncate text-xs leading-4 text-n500" title={VEHICLE_STATUS_LABEL[r.status]}>{label} · {VEHICLE_STATUS_LABEL[r.status]}{r.phase && ` · ${PHASE_TEXT[r.phase]}`}</p>
+      {maintenance
+        ? <p className="flex h-4 items-center gap-1 truncate text-xs leading-4" style={{ color: MAINTENANCE_COLOR.color }} title={`${VEHICLE_STATUS_LABEL[r.status]}: fuera de servicio todo el día en el almacén central`}><Wrench className="size-3 shrink-0" aria-hidden />{label} · {VEHICLE_STATUS_LABEL[r.status]} · en el almacén central</p>
+        : <p className="h-4 truncate text-xs leading-4 text-n500" title={VEHICLE_STATUS_LABEL[r.status]}>{label} · {VEHICLE_STATUS_LABEL[r.status]}{r.phase && ` · ${PHASE_TEXT[r.phase]}`}</p>}
       <Meter value={Number.isFinite(r.occupancy) ? r.occupancy / 100 : 0} color={r.tone ? TONE_COLOR[r.tone] : "var(--color-line-strong)"} label={`Ocupación de ${r.plate}`} />
       <dl className="grid grid-cols-2 gap-x-4 text-xs leading-5 [&_dd]:min-w-0 [&_dd]:truncate [&_dd]:text-right [&_dd]:text-white [&_dd]:tabular-nums [&_div]:flex [&_div]:h-5 [&_div]:min-w-0 [&_div]:items-center [&_div]:justify-between [&_div]:gap-2 [&_dt]:flex [&_dt]:shrink-0 [&_dt]:items-center [&_dt]:gap-1 [&_dt]:whitespace-nowrap [&_dt]:text-n500">
         <div><dt><Package className="size-3" aria-hidden />A bordo</dt><dd>{r.load} / {r.capacity}</dd></div>

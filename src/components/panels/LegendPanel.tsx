@@ -6,7 +6,7 @@ import { PINK, VEHICLE_EMPTY_COLOR, WAREHOUSE_LEGEND, type MapLayer, type MapLay
 import { Switch } from "@/components/ui/choice";
 import { PanelSection, SidePanel } from "@/components/workspace/SidePanel";
 import { cn } from "@/lib/cn";
-import { BREAKDOWN_COLOR, BREAKDOWN_TYPES, GRID } from "@/lib/constants";
+import { BREAKDOWN_COLOR, BREAKDOWN_TYPES, GRID, MAINTENANCE_COLOR } from "@/lib/constants";
 import type { VehicleKind } from "@/lib/types";
 
 function Item({ children, glyph }: { children: ReactNode; glyph: ReactNode }) {
@@ -73,9 +73,13 @@ export function LegendPanel({ layers, onToggle, onClose, width }: { layers: MapL
               Llave {b.code === "T1" ? "ámbar" : b.code === "T2" ? "roja" : "rojo oscuro"} · avería {b.code} ({b.name.toLowerCase()}); el vehículo conserva el color de su ocupación
             </Item>
           ))}
+          <Item glyph={<PinGlyph color={MAINTENANCE_COLOR.color} Icon={VEHICLE_META.auto.Icon} BadgeIcon={Wrench} badgeColor={MAINTENANCE_COLOR.color} badgeGlyph={MAINTENANCE_COLOR.glyph} />}>
+            Azul con llave · mantenimiento preventivo programado; fuera de servicio todo el día en el almacén central
+          </Item>
           <Item glyph={<Utensils className="size-5 text-warning" />}>Cubiertos · pausa de alimentación</Item>
           <Item glyph={<PackageCheck className="size-5 text-success" />}>Paquete con check · pedido entregado, acondicionamiento (1 h)</Item>
           <Item glyph={<span className="rounded bg-panel px-2 text-xs">3</span>}>Vehículos agrupados en un almacén; pulsa para consultar sus estados</Item>
+          <Item glyph={<span className="flex items-center gap-1 rounded px-1.5 text-xs font-bold" style={{ background: MAINTENANCE_COLOR.color, color: MAINTENANCE_COLOR.glyph }}><Wrench className="size-3" aria-hidden />1</span>}>Insignia azul junto al almacén · vehículos de ese almacén en mantenimiento preventivo</Item>
           <Item glyph={<svg width="20" height="20" aria-hidden><circle cx="10" cy="10" r="9" fill={VEHICLE_META.auto.color} stroke="#10161c" strokeWidth="2" /><text x="10" y="14" textAnchor="middle" fontSize="11" fontWeight="700" fill="#161d25">2</text></svg>}>Punto numerado · vehículos en espera fuera de un almacén, con el color de su tipo (repartido si hay varios tipos); pulsa para desplegarlos y en el mapa vacío para volver a agruparlos</Item>
         </ul>
       </PanelSection>

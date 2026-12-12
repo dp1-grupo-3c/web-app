@@ -82,7 +82,7 @@ export const outcomePorEstado = (e: EstadoCorrida): SimulationOutcome | null => 
 const KIND_POR_TIPO: Record<TipoUnidad, VehicleKind> = { AUTO: "auto", MOTO: "moto", BICICLETA: "bicicleta" };
 export const TIPO_POR_KIND: Record<VehicleKind, TipoUnidad> = { auto: "AUTO", moto: "MOTO", bicicleta: "BICICLETA" };
 
-/** Conserva las pausas operativas; mantenimiento continúa fuera de servicio. */
+/** Conserva las pausas operativas; el mantenimiento preventivo tiene su propio estado, distinto de la avería. */
 const STATUS_POR_ESTADO: Record<VistaUnidad["estado"], VehicleStatus> = {
   DISPONIBLE: "disponible",
   EN_RUTA: "en_ruta",
@@ -90,7 +90,7 @@ const STATUS_POR_ESTADO: Record<VistaUnidad["estado"], VehicleStatus> = {
   EN_ALIMENTACION: "en_alimentacion",
   ABASTECIENDO: "abasteciendo",
   AVERIADA: "averiado",
-  EN_MANTENIMIENTO: "averiado",
+  EN_MANTENIMIENTO: "en_mantenimiento",
 };
 
 const BREAKDOWN_POR_TIPO: Record<number, BreakdownType> = { 1: "T1", 2: "T2", 3: "T3" };

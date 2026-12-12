@@ -1,7 +1,7 @@
 import { CircleX, House, PackageCheck, Utensils, Warehouse as WarehouseIcon, Wrench } from "lucide-react";
 import type { WarehouseLook } from "./MapPin";
 import { VEHICLE_META } from "@/components/domain/vehicle";
-import { BREAKDOWN_COLOR, TONE_COLOR } from "@/lib/constants";
+import { BREAKDOWN_COLOR, MAINTENANCE_COLOR, MAINTENANCE_LABEL, TONE_COLOR } from "@/lib/constants";
 import { percentTone, vehicleTone, warehouseOccupancy } from "@/lib/occupancy";
 import { warehouseTone } from "@/lib/traffic-light";
 import type { PercentBands, TrafficLight, Vehicle, VehicleStatus, Warehouse } from "@/lib/types";
@@ -19,6 +19,7 @@ export const VEHICLE_STATUS_LABEL: Record<VehicleStatus, string> = {
   en_ruta: "En ruta",
   disponible: "Disponible",
   averiado: "Averiado",
+  en_mantenimiento: MAINTENANCE_LABEL,
   en_alimentacion: "Pausa de alimentación",
   entregando: "Entregando · acondicionamiento",
   abasteciendo: "Abasteciendo",
@@ -59,9 +60,14 @@ export const WAREHOUSE_LEGEND = {
 /**
  * El color es el semáforo de ocupación y el ícono distingue el tipo. Como el
  * rojo ya significa "muy cargado", la avería se marca con su propia insignia.
+ * El mantenimiento preventivo es la excepción: marcador e insignia van en azul,
+ * porque el vehículo no lleva carga y debe distinguirse de una avería a simple vista.
  */
 export function vehicleAppearance(v: Vehicle, bands: PercentBands) {
   const meta = VEHICLE_META[v.kind];
+  if (v.status === "en_mantenimiento") {
+    return { color: MAINTENANCE_COLOR.color, Icon: meta.Icon, BadgeIcon: Wrench, badgeColor: MAINTENANCE_COLOR.color, badgeGlyph: MAINTENANCE_COLOR.glyph, meta };
+  }
   const tone = vehicleTone(v, bands);
   const broken = v.status === "averiado" ? BREAKDOWN_COLOR[v.breakdownType ?? "T2"] : undefined;
   return {

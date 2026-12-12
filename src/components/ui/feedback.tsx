@@ -1,4 +1,4 @@
-import { CircleAlert, CircleCheck, Info, TriangleAlert } from "lucide-react";
+import { CircleAlert, CircleCheck, Info, TriangleAlert, Wrench } from "lucide-react";
 import type { CSSProperties, ReactNode } from "react";
 import { cn } from "@/lib/cn";
 
@@ -29,18 +29,20 @@ export function Meter({ value, color, label, className }: { value: number; color
   );
 }
 
-type AlertTone = "info" | "ok" | "warn" | "crit";
+type AlertTone = "info" | "ok" | "warn" | "crit" | "maintenance";
 const ALERT: Record<AlertTone, { box: string; icon: string; Icon: typeof Info }> = {
   info: { box: "border-craft/35 bg-craft/8", icon: "text-craft", Icon: Info },
   ok: { box: "border-success/35 bg-success/8", icon: "text-success", Icon: CircleCheck },
   warn: { box: "border-warning/35 bg-warning/8", icon: "text-warning", Icon: TriangleAlert },
   crit: { box: "border-critic/40 bg-critic/8", icon: "text-critic", Icon: CircleAlert },
+  // Mantenimiento preventivo: azul propio, fuera del semáforo.
+  maintenance: { box: "border-maintenance/45 bg-maintenance/10", icon: "text-maintenance", Icon: Wrench },
 };
 
 export function Alert({ tone = "info", icon, children, className, style }: { tone?: AlertTone; icon?: ReactNode; children: ReactNode; className?: string; style?: CSSProperties }) {
   const a = ALERT[tone];
   return (
-    <div role={tone === "info" ? "note" : "alert"} style={style} className={cn("flex items-start gap-2.5 rounded-[10px] border px-3.5 py-3 text-sm leading-snug text-n50", a.box, className)}>
+    <div role={tone === "info" || tone === "maintenance" ? "note" : "alert"} style={style} className={cn("flex items-start gap-2.5 rounded-[10px] border px-3.5 py-3 text-sm leading-snug text-n50", a.box, className)}>
       <span className={cn("mt-px shrink-0", a.icon)}>{icon ?? <a.Icon className="size-5" aria-hidden />}</span>
       <div>{children}</div>
     </div>

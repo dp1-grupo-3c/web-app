@@ -1,12 +1,13 @@
-import { CircleX, House, PackageCheck, Utensils, Warehouse as WarehouseIcon, X } from "lucide-react";
+import { CircleX, House, PackageCheck, Utensils, Warehouse as WarehouseIcon, Wrench, X } from "lucide-react";
 import type { ReactNode } from "react";
 import { Badge, Meter, Tile, Alert } from "@/components/ui/feedback";
 import { BreakdownChip } from "@/components/ui/BreakdownChip";
+import { MaintenanceChip } from "@/components/ui/MaintenanceChip";
 import { ToneBadge } from "@/components/ui/ToneBadge";
 import { vehicleOccupancy, vehicleTone } from "@/lib/occupancy";
 import { IconButton } from "@/components/ui/Button";
 import { cn } from "@/lib/cn";
-import { TONE_COLOR, breakdownInfo } from "@/lib/constants";
+import { MAINTENANCE_COLOR, MAINTENANCE_DESCRIPTION, TONE_COLOR, breakdownInfo } from "@/lib/constants";
 import type { blockageSchedule } from "@/lib/blockage";
 import { formatCoord } from "@/lib/format";
 import type { Blockage, PercentBands, TrafficLight, Vehicle, VehicleOrderLoad, Warehouse } from "@/lib/types";
@@ -77,6 +78,9 @@ function MeterRow({ label, value, max, color, unit }: { label: string; value: nu
 export function VehiclePopover({ vehicle: v, bands, anchor, onClose, mapHeight, docked = false }: { vehicle: Vehicle; bands: PercentBands; anchor: Anchor; onClose: () => void; mapHeight: number; docked?: boolean }) {
   const { color, Icon, meta } = vehicleAppearance(v, bands);
   const broken = v.status === "averiado";
+  const maintenance = v.status === "en_mantenimiento";
+  // Fuera de servicio: sin destino ni llegada que mostrar.
+  const halted = broken || maintenance;
   const dest = v.destination;
   const feeding = v.status === "en_alimentacion";
   const delivering = v.status === "entregando";
@@ -90,12 +94,17 @@ export function VehiclePopover({ vehicle: v, bands, anchor, onClose, mapHeight, 
         <>
           <Tile color={color}><Icon className="size-5" aria-hidden /></Tile>
           <Title title={v.plate} subtitle={meta.label} />
-          {broken ? <BreakdownChip type={v.breakdownType} /> : <Badge tone={feeding ? "warn" : v.status === "en_ruta" || delivering ? "ok" : "neutral"}>{feeding && <Utensils className="size-3" aria-hidden />}{delivering && <PackageCheck className="size-3" aria-hidden />}{feeding ? "Alimentación" : delivering ? "Entregando" : VEHICLE_STATUS_LABEL[v.status]}</Badge>}
+          {maintenance ? <MaintenanceChip short /> : broken ? <BreakdownChip type={v.breakdownType} /> : <Badge tone={feeding ? "warn" : v.status === "en_ruta" || delivering ? "ok" : "neutral"}>{feeding && <Utensils className="size-3" aria-hidden />}{delivering && <PackageCheck className="size-3" aria-hidden />}{feeding ? "Alimentación" : delivering ? "Entregando" : VEHICLE_STATUS_LABEL[v.status]}</Badge>}
         </>
       }
     >
       {feeding && <Alert tone="warn" className="text-[13px]">Pausa de alimentación. El vehículo está detenido y conserva su ruta pendiente.</Alert>}
       {delivering && <Alert tone="ok" className="text-[13px]">Pedido entregado. El vehículo está detenido en el destino durante la hora de acondicionamiento y luego sigue su ruta.</Alert>}
+      {maintenance && (
+        <Alert tone="maintenance" className="text-[13px]">
+          <b>Mantenimiento preventivo.</b> {MAINTENANCE_DESCRIPTION}
+        </Alert>
+      )}
       {broken && (
         <Alert tone="crit" className="text-[13px]">
           <b>Avería {v.breakdownType ? `${v.breakdownType} · ${breakdownInfo(v.breakdownType).name}` : ""}.</b> Sus {v.orders.length} pedidos se reasignarán a otros vehículos.
@@ -104,8 +113,8 @@ export function VehiclePopover({ vehicle: v, bands, anchor, onClose, mapHeight, 
       <DefinitionList
         items={[
           ["Posición", formatCoord(v.position)],
-          ...(dest && !broken ? ([["Destino", formatCoord(dest)]] as [string, ReactNode][]) : []),
-          ...(v.etaMinutes != null && !broken ? ([["Llegada estimada", `${v.etaMinutes} min`]] as [string, ReactNode][]) : []),
+          ...(dest && !halted ? ([["Destino", formatCoord(dest)]] as [string, ReactNode][]) : []),
+          ...(v.etaMinutes != null && !halted ? ([["Llegada estimada", `${v.etaMinutes} min`]] as [string, ReactNode][]) : []),
         ]}
       />
       <MeterRow label="Carga a bordo" value={v.load} max={v.capacity} color={PINK} unit="paquetes" />
@@ -205,7 +214,7 @@ export function WarehousePopover({ warehouse: w, trafficLight, fillBands, neutra
       {neutral && !principal && <p className="text-xs text-n600">El semáforo se activa al comenzar la simulación.</p>}
       {!neutral && vehicles.length > 0 && <div className="max-h-40 overflow-auto rounded-lg border border-line" aria-label="Vehículos en el almacén">
         {vehicles.map((v) => <button key={v.id} type="button" onClick={() => onSelectVehicle?.(v.id)} className="flex w-full items-center justify-between gap-2 border-b border-line px-2 py-2 text-left last:border-0 hover:bg-raised">
-          <span>{v.plate}</span><span className="flex items-center gap-1 text-xs" style={{ color: v.status === "en_alimentacion" ? "var(--color-warning)" : undefined }}>{v.status === "en_alimentacion" && <Utensils className="size-3" aria-hidden />}{VEHICLE_STATUS_LABEL[v.status]}</span>
+          <span>{v.plate}</span><span className="flex items-center gap-1 text-xs" style={{ color: v.status === "en_alimentacion" ? "var(--color-warning)" : v.status === "en_mantenimiento" ? MAINTENANCE_COLOR.color : undefined }}>{v.status === "en_alimentacion" && <Utensils className="size-3" aria-hidden />}{v.status === "en_mantenimiento" && <Wrench className="size-3" aria-hidden />}{VEHICLE_STATUS_LABEL[v.status]}</span>
         </button>)}
       </div>}
     </Shell>

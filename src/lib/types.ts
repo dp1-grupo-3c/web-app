@@ -7,8 +7,11 @@
 export type Coord = { x: number; y: number };
 
 export type VehicleKind = "auto" | "moto" | "bicicleta";
-/** "entregando": detenido en el destino durante la hora de acondicionamiento de la entrega. */
-export type VehicleStatus = "en_ruta" | "disponible" | "averiado" | "en_alimentacion" | "entregando" | "abasteciendo";
+/**
+ * "entregando": detenido en el destino durante la hora de acondicionamiento de la entrega.
+ * "en_mantenimiento": mantenimiento preventivo programado; fuera de servicio todo el día en el central.
+ */
+export type VehicleStatus = "en_ruta" | "disponible" | "averiado" | "en_mantenimiento" | "en_alimentacion" | "entregando" | "abasteciendo";
 export type BreakdownType = "T1" | "T2" | "T3";
 export type PriorityCode = "P1" | "P2" | "P3" | "P4" | "N";
 export type StatusTone = "ok" | "warn" | "crit";

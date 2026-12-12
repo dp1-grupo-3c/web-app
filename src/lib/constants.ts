@@ -32,6 +32,15 @@ export const BREAKDOWN_COLOR: Record<BreakdownType, { color: string; glyph: stri
   T3: { color: "var(--color-breakdown-severe)", glyph: "#ffffff" },
 };
 
+/**
+ * Mantenimiento preventivo programado: azul, para no confundirlo con el semáforo
+ * ni con las averías. El ícono oscuro mantiene el contraste igual que T1 y T2.
+ */
+export const MAINTENANCE_COLOR = { color: "var(--color-maintenance)", glyph: "#161d25" } as const;
+export const MAINTENANCE_LABEL = "Mantenimiento preventivo";
+export const MAINTENANCE_DESCRIPTION =
+  "Retirado de la operación por su mantenimiento preventivo programado. Regresó al almacén central y permanece ahí, sin carga ni pedidos, durante todo el día (00:00 a 23:59); el planificador no le asigna rutas hasta que termine.";
+
 /** Valores iniciales del semáforo (escala 0–1000 paquetes). */
 export const DEFAULT_TRAFFIC_LIGHT: TrafficLight = { greenFrom: 500, amberFrom: 250, amberTo: 500, redTo: 250 };
 export const TRAFFIC_LIGHT_MAX = 1000;
