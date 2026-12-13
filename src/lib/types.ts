@@ -90,6 +90,8 @@ export type OrderStatus = "por_asignar" | "en_almacen" | "en_ruta" | "entregado"
 
 export type Order = {
   id: string;
+  /** Código del cliente (DNI, RUC o código libre como "c9999"); solo en la operación diaria. */
+  clientCode?: string;
   packages: number;
   destination: Coord;
   priority: PriorityCode;

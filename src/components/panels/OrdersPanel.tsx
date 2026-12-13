@@ -14,6 +14,7 @@ import { cn } from "@/lib/cn";
 import { GRID, PRIORITIES, priorityInfo } from "@/lib/constants";
 import { ADDRESS_MAX_LENGTH, MAX_PACKAGES_PER_ORDER, RECENT_DELIVERIES_WINDOW_MIN } from "@/config/simulacion";
 import { findClient, registerOrder } from "@/lib/data/actions";
+import { CLIENT_CODE_MAX_LENGTH, DEFAULT_CLIENT_MODE, clientCodeError, freeClientFields, nodeAddress, readClientMode, saveClientMode, type ClientMode } from "@/lib/client-code";
 import { DOCUMENT_LABEL, documentError, kindForDocument } from "@/lib/documento";
 import { formatCoord, formatDuration } from "@/lib/format";
 import type { Client, Coord, Order, OrderStatus, PriorityCode } from "@/lib/types";
@@ -25,8 +26,8 @@ import { integerInRange, textMax } from "@/lib/validation";
  * puede registrar el pedido. Dirección y destino se precargan del cliente y
  * pueden cambiarse solo para este pedido.
  */
-export type OrderDraft = { document: string; client: Client | null; address: string; x: string; y: string; packages: string; priority: PriorityCode | "" };
-export const EMPTY_DRAFT: OrderDraft = { document: "", client: null, address: "", x: "", y: "", packages: "", priority: "" };
+export type OrderDraft = { document: string; client: Client | null; clientCode: string; address: string; x: string; y: string; packages: string; priority: PriorityCode | "" };
+export const EMPTY_DRAFT: OrderDraft = { document: "", client: null, clientCode: "", address: "", x: "", y: "", packages: "", priority: "" };
 
 /** Borrador para un cliente ya elegido; conserva paquetes y prioridad si ya se habían indicado. */
 export const draftForClient = (d: OrderDraft, c: Client): OrderDraft =>
@@ -40,14 +41,17 @@ export type OrdersTab = "lista" | "nuevo";
 
 type Errors = Partial<Record<keyof OrderDraft, string>>;
 
-function validate(d: OrderDraft): Errors {
+/** Con código de cliente no se pide un cliente registrado y la dirección es opcional. */
+function validate(d: OrderDraft, mode: ClientMode): Errors {
+  const byCode = mode === "codigo";
   const e: Partial<Record<keyof OrderDraft, string | null>> = {
-    document: !d.document
+    document: byCode ? null : !d.document
       ? "Completa este campo para continuar."
       : d.client?.document !== d.document
         ? "Este documento no corresponde a un cliente registrado."
         : null,
-    address: textMax(d.address, ADDRESS_MAX_LENGTH),
+    clientCode: byCode ? clientCodeError(d.clientCode) : null,
+    address: byCode && !d.address.trim() ? null : textMax(d.address, ADDRESS_MAX_LENGTH),
     x: integerInRange(d.x, 0, GRID.width),
     y: integerInRange(d.y, 0, GRID.height),
     packages: integerInRange(d.packages, 1, MAX_PACKAGES_PER_ORDER),
@@ -121,25 +125,29 @@ export function OrdersPanel({ audience, orders, selectedId, onSelect, draft, onD
   ) as Errors;
 
   const change = (patch: Partial<OrderDraft>) => onDraftChange((d) => ({ ...d, ...patch }));
+  const [clientMode, setClientMode] = useClientMode();
 
   const submit = async () => {
-    const e = validate(draft);
+    const e = validate(draft, clientMode);
     setChecked({ errors: e, draft });
     if (Object.keys(e).length) return toast.error("Faltan algunos datos. Revisa los campos marcados.");
+    const destination = { x: +draft.x, y: +draft.y };
     const client = draft.client as Client;
+    const who = clientMode === "codigo"
+      ? freeClientFields(draft.clientCode, draft.address, destination)
+      : { clientCode: client.document, clientName: client.name, clientPhone: client.phone, address: draft.address.trim() };
     setSubmitting(true);
     const res = await registerOrder({
-      clientCode: client.document,
-      clientName: client.name,
-      clientPhone: client.phone,
-      address: draft.address.trim(),
-      destination: { x: +draft.x, y: +draft.y },
+      ...who,
+      destination,
       packages: +draft.packages,
       priority: draft.priority as PriorityCode,
     });
     setSubmitting(false);
     if (!res.ok) return toast.error(res.message);
-    toast.success(res.data?.orderId ? `¡Listo! El pedido ${res.data.orderId} se registró correctamente.` : "Recibimos el pedido. Aparecerá en la lista en cuanto el servidor lo registre.");
+    toast.success(res.data?.orderId
+      ? `¡Listo! El pedido ${res.data.orderId} de ${who.clientCode} se registró correctamente.`
+      : `Recibimos el pedido de ${who.clientCode}. Aparecerá en la lista en cuanto el servidor lo registre.`);
     onDraftChange(EMPTY_DRAFT);
     setTab("lista");
   };
@@ -166,12 +174,26 @@ export function OrdersPanel({ audience, orders, selectedId, onSelect, draft, onD
         />
       )}
       {formMode ? (
-        <OrderForm draft={draft} errors={errors} change={change} onDraftChange={onDraftChange} picking={picking} onTogglePick={onTogglePick} onRegisterClient={onRegisterClient} />
+        <OrderForm draft={draft} errors={errors} change={change} onDraftChange={onDraftChange} picking={picking} onTogglePick={onTogglePick} onRegisterClient={onRegisterClient} clientMode={clientMode} onClientModeChange={setClientMode} />
       ) : (
         <OrdersList audience={audience} orders={orders} selectedId={selectedId} onSelect={onSelect} tracking={tracking} highlight={highlight ?? null} delivered={delivered} pinned={pinned ?? null} onPinChange={onPinChange} onNew={canRegister ? () => setTab("nuevo") : undefined} />
       )}
     </SidePanel>
   );
+}
+
+/** Cliente registrado o código libre; la opción se recuerda en este navegador. */
+function useClientMode(): [ClientMode, (mode: ClientMode) => void] {
+  const [mode, setMode] = useState<ClientMode>(DEFAULT_CLIENT_MODE);
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- localStorage solo existe en el cliente
+    setMode(readClientMode());
+  }, []);
+  const set = (next: ClientMode) => {
+    setMode(next);
+    saveClientMode(next);
+  };
+  return [mode, set];
 }
 
 type Lookup = { document: string; state: "buscando" | "no_registrado" | "error"; message?: string } | null;
@@ -187,9 +209,11 @@ type OrderFormProps = {
   picking: boolean;
   onTogglePick: () => void;
   onRegisterClient?: (document: string) => void;
+  clientMode: ClientMode;
+  onClientModeChange: (mode: ClientMode) => void;
 };
 
-function OrderForm({ draft, errors, change, onDraftChange, picking, onTogglePick, onRegisterClient }: OrderFormProps) {
+function OrderForm({ draft, errors, change, onDraftChange, picking, onTogglePick, onRegisterClient, clientMode, onClientModeChange }: OrderFormProps) {
   const [lookup, setLookup] = useState<Lookup>(null);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   useEffect(() => () => clearTimeout(timer.current), []);
@@ -223,12 +247,25 @@ function OrderForm({ draft, errors, change, onDraftChange, picking, onTogglePick
     }, LOOKUP_DELAY_MS);
   };
 
-  const client = draft.client?.document === draft.document ? draft.client : null;
-  const current = lookup?.document === draft.document ? lookup : null;
+  const byCode = clientMode === "codigo";
+  const client = !byCode && draft.client?.document === draft.document ? draft.client : null;
+  const current = !byCode && lookup?.document === draft.document ? lookup : null;
   const custom = client && hasCustomDelivery(draft, client);
+  const destination = draft.x && draft.y ? { x: +draft.x, y: +draft.y } : null;
   return (
     <form id="order-form" noValidate onSubmit={(e) => e.preventDefault()} className="contents">
       <PanelSection title="Cliente" icon={<Users className="size-[18px]" aria-hidden />}>
+        <SegmentedControl
+          label="Cómo indicar el cliente"
+          value={clientMode}
+          onChange={onClientModeChange}
+          options={[{ value: "registrado", label: "Cliente registrado" }, { value: "codigo", label: "Código de cliente" }]}
+        />
+        {byCode ? (
+          <Field label="Código de cliente" htmlFor="o-code" required error={errors.clientCode} help="Por ejemplo c9999. No necesita estar registrado.">
+            <TextInput id="o-code" autoComplete="off" maxLength={CLIENT_CODE_MAX_LENGTH} value={draft.clientCode} onChange={(e) => change({ clientCode: e.target.value })} placeholder="c9999" error={!!errors.clientCode} />
+          </Field>
+        ) : (<>
         <Field
           label="DNI o RUC"
           htmlFor="o-doc"
@@ -245,6 +282,7 @@ function OrderForm({ draft, errors, change, onDraftChange, picking, onTogglePick
             {onRegisterClient && <Button className="mt-2" size="xs" variant="outline" onClick={() => onRegisterClient(current.document)}>Registrar cliente</Button>}
           </Alert>
         )}
+        </>)}
       </PanelSection>
 
       <PanelSection
@@ -255,9 +293,9 @@ function OrderForm({ draft, errors, change, onDraftChange, picking, onTogglePick
         <Field
           label="Dirección de entrega"
           htmlFor="o-address"
-          required
+          required={!byCode}
           error={errors.address}
-          help={client ? (custom ? "Distinta de la habitual del cliente: solo aplica a este pedido." : "Precargada del cliente. Puedes cambiarla para este pedido.") : undefined}
+          help={byCode ? `Opcional. Si la dejas vacía se guarda ${destination ? nodeAddress(destination) : "el nodo de destino"}.` : client ? (custom ? "Distinta de la habitual del cliente: solo aplica a este pedido." : "Precargada del cliente. Puedes cambiarla para este pedido.") : undefined}
         >
           <TextInput id="o-address" maxLength={ADDRESS_MAX_LENGTH} value={draft.address} onChange={(e) => change({ address: e.target.value })} placeholder="Av. Universitaria 1801" error={!!errors.address} autoComplete="street-address" />
         </Field>
@@ -360,7 +398,7 @@ function OrdersList({ audience, orders: active, selectedId, onSelect, tracking, 
     .filter((o) => deliveredOn || upcomingOn || !urgentOnly || o.minutesLeft < 60)
     .filter((o) => !upcomingOn || (o.minutesToDelivery != null && o.minutesToDelivery >= 0 && o.minutesToDelivery <= upcomingHours * 60))
     .filter((o) => !onlyVehicle || !highlight || highlight.ids.has(o.id))
-    .filter((o) => !q || o.id.toLowerCase().includes(q) || `${o.destination.x},${o.destination.y}`.startsWith(q))
+    .filter((o) => !q || o.id.toLowerCase().includes(q) || !!o.clientCode?.toLowerCase().includes(q) || `${o.destination.x},${o.destination.y}`.startsWith(q))
     // El fijado va en su propia tarjeta, arriba de la lista, en cualquier filtro.
     .filter((o) => o.id !== pinned?.order.id);
   // Activos: primero los que vencen antes. Próximas entregas: por hora de entrega.
@@ -388,6 +426,8 @@ function OrdersList({ audience, orders: active, selectedId, onSelect, tracking, 
   const highlightedCount = highlight ? orders.filter((o) => highlight.ids.has(o.id)).length : 0;
   const current = Math.min(page, pageCount);
   const slice = rows.slice((current - 1) * perPage, current * perPage);
+  // La operación diaria trae el código de cliente: la columna del pedido se ensancha para mostrarlo.
+  const withClient = slice.some((o) => o.clientCode);
   const selected = orders.find((o) => o.id === selectedId) ?? (pinned?.order.id === selectedId ? pinned.order : null);
   // Hora de entrega del fijado, si figura en la lista de entregados.
   const pinnedDeliveredAt = pinned?.delivered ? pinned.order.deliveredAt ?? delivered?.orders.find((o) => o.id === pinned.order.id)?.deliveredAt : undefined;
@@ -401,7 +441,7 @@ function OrdersList({ audience, orders: active, selectedId, onSelect, tracking, 
 
   return (
     <>
-      <SearchInput value={query} onChange={(v) => { setQuery(v); setPage(1); }} label="Buscar pedido" placeholder={client ? "Número de pedido" : "Buscar por pedido o coordenada (x, y)"} />
+      <SearchInput value={query} onChange={(v) => { setQuery(v); setPage(1); }} label="Buscar pedido" placeholder={client ? "Número de pedido" : onNew ? "Buscar por pedido, cliente o coordenada (x, y)" : "Buscar por pedido o coordenada (x, y)"} />
       {!client && (
         <div className="flex flex-wrap items-center gap-1.5">
           <Chip on={!urgentOnly && !deliveredOn && !upcomingOn} onClick={() => { setUrgentOnly(false); setUpcomingHours(null); delivered?.onHoursChange(null); setPage(1); }}>Todos</Chip>
@@ -444,7 +484,7 @@ function OrdersList({ audience, orders: active, selectedId, onSelect, tracking, 
       )}
       <div className="shrink-0 overflow-hidden rounded-xl border border-line bg-night">
         <table className="w-full table-fixed text-[13px]">
-          <colgroup><col style={{ width: "19%" }} /><col style={{ width: "22%" }} /><col style={{ width: "22%" }} /><col />{onPinChange && <col style={{ width: 32 }} />}</colgroup>
+          <colgroup><col style={{ width: withClient ? "24%" : "19%" }} /><col style={{ width: withClient ? "20%" : "22%" }} /><col style={{ width: withClient ? "21%" : "22%" }} /><col />{onPinChange && <col style={{ width: 32 }} />}</colgroup>
           <thead className="h-10 bg-raised text-[11px] text-n500 [&_th]:px-2 [&_th]:py-0">
             <tr>
               <th className="px-3 py-2.5 text-left font-medium">Pedido</th>
@@ -487,7 +527,11 @@ function OrdersList({ audience, orders: active, selectedId, onSelect, tracking, 
                     onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && (e.preventDefault(), onSelect(on ? null : o.id))}
                     className={cn("h-16 cursor-pointer border-t border-line tabular-nums first:border-t-0 hover:bg-field [&>td]:overflow-hidden [&>td]:px-2 [&>td]:py-0 [&>td]:whitespace-nowrap", marked && !on && "bg-warning/8 [&>td:first-child]:shadow-[inset_3px_0_0_var(--color-warning)]", on && "bg-pink/10 [&>td:first-child]:shadow-[inset_3px_0_0_var(--color-pink)]")}
                   >
-                    <td title={`${o.id} · ${o.packages} paquetes`}><b className="block truncate text-white">{o.id}</b><span className="block truncate text-xs text-n500">{o.packages} paq.</span></td>
+                    {o.clientCode ? (
+                      <td title={`${o.id} · ${o.clientCode} · ${o.packages} paquetes`}><span className="block truncate"><b className="text-white">{o.id}</b> <span className="text-xs text-n500">· {o.packages} paq.</span></span><span className="block truncate text-xs text-n300">{o.clientCode}</span></td>
+                    ) : (
+                      <td title={`${o.id} · ${o.packages} paquetes`}><b className="block truncate text-white">{o.id}</b><span className="block truncate text-xs text-n500">{o.packages} paq.</span></td>
+                    )}
                     <td className="text-white" title={`${formatCoord(o.destination)}${plates.length ? ` · ${plates.join(", ")}` : ""}`}>
                       <span className="block truncate">{formatCoord(o.destination)}</span>
                       {plates.length > 0 && <span className="flex items-center gap-1 truncate text-xs text-n500">{marked && <Truck className="size-3 text-warning" aria-hidden />}{plates[0]}{plates.length > 1 ? ` +${plates.length - 1}` : ""}</span>}
@@ -576,7 +620,7 @@ function PinnedOrderCard({ pinned: { order: o, delivered, carriers }, deliveredA
           <Badge tone={st.tone}>{delivered && <PackageCheck className="size-3" aria-hidden />}{st.label}</Badge>
           <PinButton pinned id={o.id} onClick={onUnpin} />
         </div>
-        <p className="truncate text-n400 tabular-nums">{formatCoord(o.destination)} · {o.priority} · {o.packages} paq. · <span className={cn(!delivered && o.minutesLeft < 60 ? "text-warning" : "text-white")}>{when}</span></p>
+        <p className="truncate text-n400 tabular-nums">{o.clientCode ? `${o.clientCode} · ` : ""}{formatCoord(o.destination)} · {o.priority} · {o.packages} paq. · <span className={cn(!delivered && o.minutesLeft < 60 ? "text-warning" : "text-white")}>{when}</span></p>
         <p className="flex items-center gap-1.5 truncate text-n400" title={vehicles}><Truck className="size-3.5 shrink-0" aria-hidden /><span className="truncate text-white">{vehicles}</span></p>
       </div>
     </section>
@@ -606,6 +650,7 @@ function OrderDetail({ order: o, tracking: t }: { order: Order; tracking?: Order
           ...(t ? ([["Hora de salida", t.departure], ["Llegada estimada", t.arrival === "—" && o.expectedDeliveryAt ? o.expectedDeliveryAt : t.arrival]] as [string, string][]) : []),
           ...(!t && o.etaMinutes != null ? ([["Llegada estimada", `~${o.etaMinutes} min`]] as [string, string][]) : []),
           delivered ? ["Hora de entrega", o.deliveredAt!] : ["Vence en", formatDuration(o.minutesLeft)],
+          ...(o.clientCode ? ([["Cliente", o.clientCode]] as [string, string][]) : []),
           ["Destino", formatCoord(o.destination)],
           ...(t ? ([["Punto actual", t.currentPoint ? formatCoord(t.currentPoint) : "En almacén"]] as [string, string][]) : []),
           ["Prioridad", `${p.name} · ${p.hours} h`],

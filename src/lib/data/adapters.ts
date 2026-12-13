@@ -371,6 +371,7 @@ export function pedidoOperacionToOrder(p: VistaPedidoOperacion, vehicles: Vehicl
     : "por_asignar";
   return {
     id: String(p.id),
+    clientCode: p.codigoCliente,
     packages: p.cantidad,
     destination: { x: p.x, y: p.y },
     priority: CODIGO_POR_PRIORIDAD[p.prioridad] ?? "N",

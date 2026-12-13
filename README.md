@@ -63,8 +63,13 @@ la página y no genera averías aleatorias. El backend todavía permite una sola
 activa: las simulaciones y la operación diaria no pueden coexistir. La web muestra el
 conflicto sin cancelar la corrida de otro usuario.
 
-Faltan registro de pedidos nuevos, continuidad entre días, persistencia/recuperación,
-pausa y velocidad en caliente. La vista Cliente es una demostración: pide el número de
+Durante la operación se registran pedidos desde el panel Pedidos, con un cliente
+registrado (DNI o RUC) o con un código de cliente libre (por ejemplo `c9999`), que no
+exige registrar al cliente: el nombre lleva el mismo código, el teléfono queda como "—"
+y, sin dirección, se guarda "Nodo (x, y)". La opción elegida se recuerda en el
+navegador; por defecto es cliente registrado.
+
+Faltan persistencia/recuperación y carga de pedidos por archivo durante la operación. La vista Cliente es una demostración: pide el número de
 cliente y muestra 10 pedidos tomados al azar de la corrida en curso (fijos para
 cada número), porque el backend todavía no filtra pedidos por cliente. El registro manual informa
 que el pedido no se guardó y conserva el formulario.
