@@ -1,13 +1,16 @@
 "use client";
 
-import { LoaderCircle, Route, TriangleAlert } from "lucide-react";
+import { Download, LoaderCircle, Route, TriangleAlert } from "lucide-react";
 import { useEffect, useState } from "react";
+import { Button } from "@/components/ui/Button";
 import { StatCard } from "@/components/ui/feedback";
+import { useToast } from "@/components/ui/Toast";
 import * as api from "@/lib/backend/api";
 import { ErrorServicio } from "@/lib/backend/api";
 import type { ReportePlan } from "@/lib/backend/types";
 import { formatMoney, formatNumber } from "@/lib/format";
-import { planStamp, planTotals, stopLabel, unitKindLabel, type WarehouseNames } from "@/lib/plan-report";
+import { planFileName, planReportLines, planStamp, planTotals, stopLabel, unitKindLabel, type WarehouseNames } from "@/lib/plan-report";
+import { downloadTextFile } from "@/lib/report";
 
 export type PlanSource = { kind: "simulacion" | "operacion"; id: string };
 
@@ -29,6 +32,35 @@ export function usePlanReport(source: PlanSource | null) {
   }, [key]);
   const current = state && state.key === key ? state : null;
   return { report: current?.report ?? null, names: current?.names ?? {}, error: current?.error ?? null, loading: !!key && !current };
+}
+
+// Descarga en .txt la última planificación; la pide al pulsar para que sea la vigente.
+export function PlanDownloadButton({ source }: { source: PlanSource | null }) {
+  const toast = useToast();
+  const [busy, setBusy] = useState(false);
+  const download = async () => {
+    if (!source) return;
+    setBusy(true);
+    try {
+      const almacenes = api.obtenerAlmacenes().catch(() => []);
+      const [report, lista] = await Promise.all([source.kind === "simulacion" ? api.planCorrida(source.id) : api.planOperacion(source.id), almacenes]);
+      if (!report.plan) return toast.info("Todavía no hay una planificación para descargar.");
+      const names: WarehouseNames = Object.fromEntries(lista.map((a) => [a.id, a.nombre]));
+      downloadTextFile(planFileName(source.kind, report.plan), `${planReportLines(report, names).join("\n")}\n`);
+    } catch (e) {
+      toast.error(e instanceof ErrorServicio ? e.message : "No se pudo contactar con el servidor.");
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="grid gap-1.5">
+      <Button variant="outline" size="sm" icon={<Download className="size-4" aria-hidden />} onClick={download} loading={busy} loadingText="Descargando…" disabled={!source}>
+        Descargar última planificación (.txt)
+      </Button>
+      {!source && <p className="text-xs text-n500">Disponible cuando haya una operación o simulación en curso.</p>}
+    </div>
+  );
 }
 
 // Rutas del último plan comprometido, con sus paradas y horarios.

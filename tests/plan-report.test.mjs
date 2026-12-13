@@ -47,3 +47,8 @@ test("el texto del reporte lista cada ruta con sus paradas y avisa si no hubo pl
   const vacio = r.planReportLines({ id: "op-1", escenario: "OPERACION_DIARIA", estado: "DETENIDA", terminado: true, fechaHora: "", plan: null, metricas: {} });
   assert.match(vacio.at(-1), /Sin planificación/);
 });
+
+test("el archivo de la planificación lleva el tipo y la hora del plan", () => {
+  assert.equal(r.planFileName("operacion", { fechaHora: "2026-12-12T22:17:00" }), "planificacion-operacion-2026-12-12_22-17.txt");
+  assert.equal(r.planFileName("simulacion", null), "planificacion-simulacion.txt");
+});

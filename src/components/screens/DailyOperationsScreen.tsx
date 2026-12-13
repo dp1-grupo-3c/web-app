@@ -298,7 +298,7 @@ export function DailyOperationsScreen() {
       />
     )
     : shown === "vehiculos" ? (
-      <VehiclesPanel scope={SCOPE} settings={settings} selectedId={selected?.type === "vehicle" ? selected.id : null} onSelect={(id) => setSelected(id ? { type: "vehicle", id } : null)} pinnedId={pinnedVehicle} onPinChange={setPinnedVehicle} onClose={close} width={width} onMapFilter={filterMapVehicles} />
+      <VehiclesPanel scope={SCOPE} settings={settings} selectedId={selected?.type === "vehicle" ? selected.id : null} onSelect={(id) => setSelected(id ? { type: "vehicle", id } : null)} pinnedId={pinnedVehicle} onPinChange={setPinnedVehicle} onClose={close} width={width} onMapFilter={filterMapVehicles} planSource={vista?.contextoId ? { kind: "operacion", id: vista.contextoId } : null} />
     )
     : shown === "almacenes" ? (
       <WarehousesPanel scope={SCOPE} settings={settings} selectedId={selectedWarehouse} onSelect={(id) => setSelected(id ? { type: "warehouse", id } : null)} onClose={close} width={width} locked={running || !cargado} editable={cargado} onMapFilter={filterMapWarehouses} />

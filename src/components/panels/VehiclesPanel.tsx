@@ -3,6 +3,7 @@
 import { ArrowDownWideNarrow, ArrowUpNarrowWide, CircleDashed, Clock, Flag, House, Package, Pin, Route, Search, Truck, Wrench } from "lucide-react";
 import { memo, useEffect, useRef, useState } from "react";
 import { VEHICLE_META } from "@/components/domain/vehicle";
+import { PlanDownloadButton, type PlanSource } from "@/components/simulation/PlanReport";
 import { VEHICLE_STATUS_LABEL } from "@/components/map/layers";
 import { Button } from "@/components/ui/Button";
 import { Chip, SegmentedControl } from "@/components/ui/choice";
@@ -58,13 +59,15 @@ const km = (n: number | null) => (n == null ? "—" : `${Math.round(n)} km`);
  * rango de la distancia restante al destino; ordena por un criterio a la vez.
  * Lee la foto que muestra el mapa y solo se calcula mientras está abierto.
  */
-export function VehiclesPanel({ scope, settings, selectedId, onSelect, pinnedId, onPinChange, onClose, width, onMapFilter }: {
+export function VehiclesPanel({ scope, settings, selectedId, onSelect, pinnedId, onPinChange, onClose, width, onMapFilter, planSource = null }: {
   scope: DataScope; settings: SimSettings; selectedId: string | null; onSelect: (id: string | null) => void;
   /** Vehículo fijado: va antes de la lista, siempre visible, sin importar filtros, orden ni página. */
   pinnedId: string | null; onPinChange: (id: string | null) => void;
   onClose: () => void; width: number;
   /** Vehículos que el mapa debe dibujar según los chips de color (null = todos). */
   onMapFilter?: (ids: ReadonlySet<string> | null) => void;
+  /** Corrida u operación cuya última planificación se descarga; null sin ninguna en curso. */
+  planSource?: PlanSource | null;
 }) {
   const data = useSimulationRows(scope, settings);
   const [tones, setTones] = useState<ReadonlySet<Filter>>(() => new Set());
@@ -107,6 +110,9 @@ export function VehiclesPanel({ scope, settings, selectedId, onSelect, pinnedId,
 
   return (
     <SidePanel title="Vehículos" subtitle="Ocupación, carga y avance de cada unidad." onClose={onClose} width={width}>
+      <PanelSection title="Planificación" icon={<Route className="size-[18px]" aria-hidden />}>
+        <PlanDownloadButton source={planSource} />
+      </PanelSection>
       <PanelSection title="Filtros" icon={<Search className="size-[18px]" aria-hidden />}>
         <div role="group" aria-label="Filtrar por semáforo de ocupación, vehículos vacíos o en mantenimiento" className="flex flex-wrap gap-1.5">
           {TONES.map((t) => {

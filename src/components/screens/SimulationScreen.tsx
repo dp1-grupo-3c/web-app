@@ -269,7 +269,7 @@ export function SimulationScreen({ mode }: { mode: SimulationMode }) {
       />
     )
     : shown === "vehiculos" ? (
-      <VehiclesPanel scope={scope} settings={shownSettings} selectedId={selected?.type === "vehicle" ? selected.id : null} onSelect={(id) => setSelected(id ? { type: "vehicle", id } : null)} pinnedId={pinnedVehicle} onPinChange={(id) => setVehiclePin(id ? { run: own?.id ?? null, id } : null)} onClose={close} width={width} onMapFilter={filterMapVehicles} />
+      <VehiclesPanel scope={scope} settings={shownSettings} selectedId={selected?.type === "vehicle" ? selected.id : null} onSelect={(id) => setSelected(id ? { type: "vehicle", id } : null)} pinnedId={pinnedVehicle} onPinChange={(id) => setVehiclePin(id ? { run: own?.id ?? null, id } : null)} onClose={close} width={width} onMapFilter={filterMapVehicles} planSource={own ? { kind: "simulacion", id: own.id } : null} />
     )
     : shown === "almacenes" ? (
       <WarehousesPanel scope={scope} settings={shownSettings} selectedId={selectedWarehouse} onSelect={(id) => setSelected(id ? { type: "warehouse", id } : null)} onClose={close} width={width} locked={effectivePhase === "running" || !!other || syncing} onMapFilter={filterMapWarehouses} />

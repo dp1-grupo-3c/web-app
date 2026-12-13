@@ -60,3 +60,9 @@ export function planReportLines(r: ReportePlan, names: WarehouseNames = {}): str
   }
   return lines;
 }
+
+// "planificacion-operacion-2026-12-12_22-17.txt": nombre del archivo con la hora del plan.
+export function planFileName(kind: "simulacion" | "operacion", plan: PlanVigente | null): string {
+  const m = /^(\d{4}-\d{2}-\d{2})T(\d{2}):(\d{2})/.exec(plan?.fechaHora ?? "");
+  return `planificacion-${kind}${m ? `-${m[1]}_${m[2]}-${m[3]}` : ""}.txt`;
+}
