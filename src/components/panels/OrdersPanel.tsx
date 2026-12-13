@@ -13,7 +13,7 @@ import { DefinitionList } from "@/components/map/EntityPopover";
 import { cn } from "@/lib/cn";
 import { GRID, PRIORITIES, priorityInfo } from "@/lib/constants";
 import { ADDRESS_MAX_LENGTH, MAX_PACKAGES_PER_ORDER, RECENT_DELIVERIES_WINDOW_MIN } from "@/config/simulacion";
-import { findClient, registerOrder } from "@/lib/data/actions";
+import { findClient, registerOrder, type NewOrderInput } from "@/lib/data/actions";
 import { DOCUMENT_LABEL, documentError, kindForDocument } from "@/lib/documento";
 import { formatCoord, formatDuration } from "@/lib/format";
 import type { Client, Coord, Order, OrderStatus, PriorityCode } from "@/lib/types";
@@ -21,9 +21,10 @@ import type { PinnedOrder } from "@/components/screens/usePinnedOrder";
 import { integerInRange, textMax } from "@/lib/validation";
 
 /**
- * `client` es el cliente registrado que corresponde a `document`; sin él no se
- * puede registrar el pedido. Dirección y destino se precargan del cliente y
- * pueden cambiarse solo para este pedido.
+ * `document` guarda el código del cliente (por ejemplo, c9999). Si además es el
+ * DNI o RUC de un cliente registrado, `client` trae sus datos y la dirección y el
+ * destino se precargan; sin cliente registrado el pedido se registra igual, con
+ * datos de contacto por defecto.
  */
 export type OrderDraft = { document: string; client: Client | null; address: string; x: string; y: string; packages: string; priority: PriorityCode | "" };
 export const EMPTY_DRAFT: OrderDraft = { document: "", client: null, address: "", x: "", y: "", packages: "", priority: "" };
@@ -38,22 +39,53 @@ const hasCustomDelivery = (d: OrderDraft, c: Client) =>
 
 export type OrdersTab = "lista" | "nuevo";
 
-type Errors = Partial<Record<keyof OrderDraft, string>>;
+/** Longitud máxima del código de cliente; el backend admite hasta 100 caracteres. */
+export const CLIENT_CODE_MAX_LENGTH = 20;
+const CLIENT_CODE_PATTERN = /^[A-Za-z0-9_-]+$/;
 
-function validate(d: OrderDraft): Errors {
+/** Teléfono que se envía cuando el cliente no está en el registro (el backend lo exige). */
+export const UNREGISTERED_PHONE = "Sin registrar";
+
+export type OrderErrors = Partial<Record<keyof OrderDraft, string>>;
+type Errors = OrderErrors;
+
+/** Error del código de cliente, o null si es admisible. */
+export function clientCodeError(code: string): string | null {
+  if (!code.trim()) return "Completa este campo para continuar.";
+  if (code.trim().length > CLIENT_CODE_MAX_LENGTH) return `Usa como máximo ${CLIENT_CODE_MAX_LENGTH} caracteres.`;
+  return CLIENT_CODE_PATTERN.test(code.trim()) ? null : "Usa solo letras, números, guion o guion bajo.";
+}
+
+export function validateOrder(d: OrderDraft): Errors {
   const e: Partial<Record<keyof OrderDraft, string | null>> = {
-    document: !d.document
-      ? "Completa este campo para continuar."
-      : d.client?.document !== d.document
-        ? "Este documento no corresponde a un cliente registrado."
-        : null,
-    address: textMax(d.address, ADDRESS_MAX_LENGTH),
+    document: clientCodeError(d.document),
+    address: d.address.trim() ? textMax(d.address, ADDRESS_MAX_LENGTH) : null,
     x: integerInRange(d.x, 0, GRID.width),
     y: integerInRange(d.y, 0, GRID.height),
     packages: integerInRange(d.packages, 1, MAX_PACKAGES_PER_ORDER),
     priority: d.priority ? null : "Elige una prioridad.",
   };
   return Object.fromEntries(Object.entries(e).filter(([, v]) => v)) as Errors;
+}
+
+/**
+ * Alta a partir de un borrador ya validado. Con cliente registrado se usan sus
+ * datos; sin él, el código hace de nombre y la dirección vacía se reemplaza por
+ * las coordenadas del destino.
+ */
+export function orderInputFromDraft(d: OrderDraft): NewOrderInput {
+  const code = d.document.trim();
+  const client = d.client?.document === code ? d.client : null;
+  const x = Number(d.x), y = Number(d.y);
+  return {
+    clientCode: code,
+    clientName: client?.name ?? `Cliente ${code}`,
+    clientPhone: client?.phone ?? UNREGISTERED_PHONE,
+    address: d.address.trim() || `Destino (${x}, ${y})`,
+    destination: { x, y },
+    packages: Number(d.packages),
+    priority: d.priority as PriorityCode,
+  };
 }
 
 const STATUS: Record<OrderStatus, { label: string; tone: "ok" | "warn" | "neutral" }> = {
@@ -123,20 +155,11 @@ export function OrdersPanel({ audience, orders, selectedId, onSelect, draft, onD
   const change = (patch: Partial<OrderDraft>) => onDraftChange((d) => ({ ...d, ...patch }));
 
   const submit = async () => {
-    const e = validate(draft);
+    const e = validateOrder(draft);
     setChecked({ errors: e, draft });
     if (Object.keys(e).length) return toast.error("Faltan algunos datos. Revisa los campos marcados.");
-    const client = draft.client as Client;
     setSubmitting(true);
-    const res = await registerOrder({
-      clientCode: client.document,
-      clientName: client.name,
-      clientPhone: client.phone,
-      address: draft.address.trim(),
-      destination: { x: +draft.x, y: +draft.y },
-      packages: +draft.packages,
-      priority: draft.priority as PriorityCode,
-    });
+    const res = await registerOrder(orderInputFromDraft(draft));
     setSubmitting(false);
     if (!res.ok) return toast.error(res.message);
     toast.success(res.data?.orderId ? `¡Listo! El pedido ${res.data.orderId} se registró correctamente.` : "Recibimos el pedido. Aparecerá en la lista en cuanto el servidor lo registre.");
@@ -184,28 +207,29 @@ type OrderFormProps = {
   errors: Errors;
   change: (p: Partial<OrderDraft>) => void;
   onDraftChange: Dispatch<SetStateAction<OrderDraft>>;
-  picking: boolean;
-  onTogglePick: () => void;
+  /** Sin mapa (pantalla de registro) se omite el botón "Elegir en el mapa". */
+  picking?: boolean;
+  onTogglePick?: () => void;
   onRegisterClient?: (document: string) => void;
 };
 
-function OrderForm({ draft, errors, change, onDraftChange, picking, onTogglePick, onRegisterClient }: OrderFormProps) {
+export function OrderForm({ draft, errors, change, onDraftChange, picking, onTogglePick, onRegisterClient }: OrderFormProps) {
   const [lookup, setLookup] = useState<Lookup>(null);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   useEffect(() => () => clearTimeout(timer.current), []);
 
   const onDocument = (raw: string) => {
-    const document = raw.replace(/\D/g, "").slice(0, 11);
-    // Otro documento invalida el cliente elegido. Su entrega precargada se quita; una escrita a mano se conserva.
+    const document = raw.replace(/\s/g, "").slice(0, CLIENT_CODE_MAX_LENGTH);
+    // Otro código invalida el cliente elegido. Su entrega precargada se quita; una escrita a mano se conserva.
     onDraftChange((d) => {
       if (!d.client || d.client.document === document) return { ...d, document };
       const prefilled = !hasCustomDelivery(d, d.client);
       return { ...d, document, client: null, ...(prefilled ? { address: "", x: "", y: "" } : {}) };
     });
     clearTimeout(timer.current);
+    // Solo un código con forma de DNI o RUC válido puede estar en el registro de clientes.
     const kind = kindForDocument(document);
-    const invalid = kind && documentError(kind, document);
-    if (!kind || invalid) return setLookup(invalid ? { document, state: "error", message: invalid } : null);
+    if (!kind || documentError(kind, document)) return setLookup(null);
     if (draft.client?.document === document) return setLookup(null);
     setLookup({ document, state: "buscando" });
     timer.current = setTimeout(async () => {
@@ -230,18 +254,18 @@ function OrderForm({ draft, errors, change, onDraftChange, picking, onTogglePick
     <form id="order-form" noValidate onSubmit={(e) => e.preventDefault()} className="contents">
       <PanelSection title="Cliente" icon={<Users className="size-[18px]" aria-hidden />}>
         <Field
-          label="DNI o RUC"
+          label="Código de cliente"
           htmlFor="o-doc"
           required
           error={errors.document && !current ? errors.document : current?.state === "error" ? current.message : undefined}
-          help={current?.state === "buscando" ? "Buscando cliente…" : !client && !current ? "Escribe el documento del cliente registrado." : undefined}
+          help={current?.state === "buscando" ? "Buscando cliente…" : !client && !current ? "Por ejemplo, c9999. Si es el DNI o RUC de un cliente registrado, se precargan sus datos." : undefined}
         >
-          <TextInput id="o-doc" inputMode="numeric" autoComplete="off" maxLength={11} value={draft.document} onChange={(e) => onDocument(e.target.value)} placeholder="8 dígitos (DNI) u 11 (RUC)" error={!!errors.document || current?.state === "error"} />
+          <TextInput id="o-doc" autoComplete="off" autoCapitalize="none" spellCheck={false} maxLength={CLIENT_CODE_MAX_LENGTH} value={draft.document} onChange={(e) => onDocument(e.target.value)} placeholder="c9999" error={!!errors.document || current?.state === "error"} />
         </Field>
         {client && <ClientCard client={client} />}
         {current?.state === "no_registrado" && (
-          <Alert tone="warn" icon={<UserPlus className="size-5" aria-hidden />}>
-            <span className="block">No hay un cliente registrado con el {DOCUMENT_LABEL[kindForDocument(current.document) ?? "persona"]} {current.document}.</span>
+          <Alert tone="info" icon={<UserPlus className="size-5" aria-hidden />}>
+            <span className="block">El {DOCUMENT_LABEL[kindForDocument(current.document) ?? "persona"]} {current.document} no está en el registro de clientes. El pedido se registra igual con este código.</span>
             {onRegisterClient && <Button className="mt-2" size="xs" variant="outline" onClick={() => onRegisterClient(current.document)}>Registrar cliente</Button>}
           </Alert>
         )}
@@ -250,14 +274,13 @@ function OrderForm({ draft, errors, change, onDraftChange, picking, onTogglePick
       <PanelSection
         title="Entrega"
         icon={<MapPin className="size-[18px]" aria-hidden />}
-        action={<Button variant="outline" size="xs" icon={<Crosshair className="size-4" aria-hidden />} onClick={onTogglePick} aria-pressed={picking}>{picking ? "Eligiendo…" : "Elegir en el mapa"}</Button>}
+        action={onTogglePick && <Button variant="outline" size="xs" icon={<Crosshair className="size-4" aria-hidden />} onClick={onTogglePick} aria-pressed={!!picking}>{picking ? "Eligiendo…" : "Elegir en el mapa"}</Button>}
       >
         <Field
           label="Dirección de entrega"
           htmlFor="o-address"
-          required
           error={errors.address}
-          help={client ? (custom ? "Distinta de la habitual del cliente: solo aplica a este pedido." : "Precargada del cliente. Puedes cambiarla para este pedido.") : undefined}
+          help={client ? (custom ? "Distinta de la habitual del cliente: solo aplica a este pedido." : "Precargada del cliente. Puedes cambiarla para este pedido.") : "Opcional. Si la dejas vacía, se usan las coordenadas del destino."}
         >
           <TextInput id="o-address" maxLength={ADDRESS_MAX_LENGTH} value={draft.address} onChange={(e) => change({ address: e.target.value })} placeholder="Av. Universitaria 1801" error={!!errors.address} autoComplete="street-address" />
         </Field>

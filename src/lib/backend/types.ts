@@ -340,12 +340,11 @@ export interface SolicitudMundo {
 export type SolicitudAtributosAveria = { tipo: 1 | 2 | 3 } & Partial<AtributosAveria>;
 
 /**
- * PROPUESTA — cuerpo de PUT /api/parametros/flota, que el backend aún no
- * implementa (ver cambiarFlota en api.ts). Lleva los tres tipos juntos para
- * que el cambio sea atómico.
+ * Cuerpo de PUT /api/parametros/flota. Lleva los tres tipos juntos para que el
+ * cambio sea atómico. Cantidad y capacidad solo se cambian sin ejecuciones en curso.
  */
 export interface SolicitudFlota {
-  unidades: Record<TipoUnidad, { cantidad: number; kmPorHora: number }>;
+  unidades: Record<TipoUnidad, { cantidad?: number; kmPorHora?: number; capacidad?: number }>;
 }
 
 // ---- Datos (/api/datos) ------------------------------------------------------

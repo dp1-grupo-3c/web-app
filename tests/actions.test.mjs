@@ -284,10 +284,10 @@ test("detener no cancela una corrida distinta a la que se confirmó", async () =
   assert.equal(calls.cancel, 1);
 });
 
-const fleet = (autoSpeed, autoQuantity) => ({
-  auto: { quantity: autoQuantity, speed: autoSpeed },
-  moto: { quantity: 15, speed: 25 },
-  bicicleta: { quantity: 12, speed: 12 },
+const fleet = (autoSpeed, autoQuantity, autoCapacity = 24) => ({
+  auto: { quantity: autoQuantity, speed: autoSpeed, capacity: autoCapacity },
+  moto: { quantity: 15, speed: 25, capacity: 8 },
+  bicicleta: { quantity: 12, speed: 12, capacity: 4 },
 });
 
 test("la flota solo envía las velocidades que cambiaron", async () => {
@@ -306,9 +306,19 @@ test("sin endpoint de cantidad se informa el guardado parcial sin anunciar éxit
   api.cambiarFlota = async (s) => { body = s; throw new api.ErrorServicio(404, "No static resource"); };
   const result = await store.guardarFlota(fleet(35, 20), fleet(40, 10));
   assert.equal(result.ok, false);
-  assert.match(result.message, /Guardamos las velocidades, pero no la cantidad: el cambio de cantidad aún no está disponible/);
-  assert.deepEqual(body.unidades.AUTO, { cantidad: 20, kmPorHora: 35 });
+  assert.match(result.message, /Guardamos las velocidades, pero no la cantidad ni la capacidad: el cambio de cantidad aún no está disponible/);
+  assert.deepEqual(body.unidades.AUTO, { cantidad: 20, kmPorHora: 35, capacidad: 24 });
   assert.equal(store.getSnapshot().cantidadesFlota, null);
+});
+
+test("un cambio solo de capacidad se envía con PUT /parametros/flota", async () => {
+  const { api, store } = modules();
+  let body;
+  api.cambiarVelocidad = async () => { throw new Error("no debe cambiar velocidades"); };
+  api.cambiarFlota = async (s) => { body = s; return { version: 3, cantidades: { AUTO: 10, MOTO: 15, BICICLETA: 12 } }; };
+  assert.equal((await store.guardarFlota(fleet(40, 10, 30), fleet(40, 10))).ok, true);
+  assert.deepEqual(body.unidades.AUTO, { cantidad: 10, kmPorHora: 40, capacidad: 30 });
+  assert.deepEqual(body.unidades.MOTO, { cantidad: 15, kmPorHora: 25, capacidad: 8 });
 });
 
 // ---- Clientes --------------------------------------------------------------------

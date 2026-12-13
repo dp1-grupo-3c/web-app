@@ -146,9 +146,9 @@ export function DailyOperationsScreen() {
   const start = async () => {
     setStarting(true);
     const chosen = parseFleetDraft(fleetDraft);
-    // La cantidad se fija en el servidor antes de iniciar (la operación carga la flota al arrancar);
-    // la velocidad es propia de la operación y se envía en cuanto está en curso.
-    const quantities = Object.fromEntries(KINDS.map((k) => [k, { quantity: chosen[k].quantity, speed: serverFleet.value[k].speed }])) as FleetSettings;
+    // La cantidad y la capacidad se fijan en el servidor antes de iniciar (la operación carga la flota al
+    // arrancar); la velocidad es propia de la operación y se envía en cuanto está en curso.
+    const quantities = Object.fromEntries(KINDS.map((k) => [k, { quantity: chosen[k].quantity, capacity: chosen[k].capacity, speed: serverFleet.value[k].speed }])) as FleetSettings;
     if (!sameFleet(quantities, serverFleet.value)) {
       const saved = await saveFleet(quantities, serverFleet.value);
       if (!saved.ok) {
@@ -252,7 +252,8 @@ export function DailyOperationsScreen() {
   // La cantidad se guarda en el servidor; la operación en curso conserva su flota.
   const saveQuantities = async () => {
     const chosen = parseFleetDraft(shownFleet);
-    const quantities = Object.fromEntries(KINDS.map((k) => [k, { quantity: chosen[k].quantity, speed: serverFleet.value[k].speed }])) as FleetSettings;
+    // La capacidad no se cambia con la operación en curso: se envía la vigente.
+    const quantities = Object.fromEntries(KINDS.map((k) => [k, { quantity: chosen[k].quantity, capacity: serverFleet.value[k].capacity, speed: serverFleet.value[k].speed }])) as FleetSettings;
     const res = await saveFleet(quantities, serverFleet.value);
     if (res.ok) toast.success("Cantidades guardadas: rigen desde la próxima operación.");
     else toast.error(res.message);

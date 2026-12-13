@@ -21,6 +21,8 @@ export const DEMO_ORDERS = 10;
  */
 export const FLEET_LIMITS = {
   quantity: { min: 0, max: 100_000, step: 1 },
+  /** Paquetes por unidad; el backend admite de 1 a 999 (ControladorParametros.CAPACIDAD_MAXIMA). */
+  capacity: { min: 1, max: 999, step: 1 },
   speed: { min: 0, minExclusive: true, max: 100_000, step: 1, decimals: 1 },
 } as const;
 
@@ -31,9 +33,9 @@ export const FLEET_LIMITS = {
  * bicicletas). Se envía al servidor al iniciar, así que debe coincidir con ese archivo.
  */
 export const FLEET_DEFAULTS = {
-  auto: { quantity: 28, speed: 40 },
-  moto: { quantity: 52, speed: 25 },
-  bicicleta: { quantity: 64, speed: 12 },
+  auto: { quantity: 28, speed: 40, capacity: 24 },
+  moto: { quantity: 52, speed: 25, capacity: 8 },
+  bicicleta: { quantity: 64, speed: 12, capacity: 4 },
 } as const;
 
 // ---- Simulación hasta el colapso -----------------------------------------
