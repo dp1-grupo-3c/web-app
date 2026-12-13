@@ -270,6 +270,7 @@ export function fleetSettings(p: VistaParametros | null, defaults: FleetSettings
     out[kind] = {
       quantity: p?.cantidades?.[tipo] ?? defaults[kind].quantity,
       speed: p?.velocidades?.[tipo] ?? defaults[kind].speed,
+      capacity: p?.tipos?.find((t) => t.tipo === tipo)?.capacidad ?? defaults[kind].capacity,
     };
   }
   return out;
@@ -278,7 +279,7 @@ export function fleetSettings(p: VistaParametros | null, defaults: FleetSettings
 /** Cuerpo del endpoint de flota propuesto (ver cambiarFlota en src/lib/backend/api.ts). */
 export const fleetToFlotaBody = (f: FleetSettings): SolicitudFlota => ({
   unidades: Object.fromEntries(
-    (Object.entries(TIPO_POR_KIND) as [VehicleKind, TipoUnidad][]).map(([kind, tipo]) => [tipo, { cantidad: f[kind].quantity, kmPorHora: f[kind].speed }]),
+    (Object.entries(TIPO_POR_KIND) as [VehicleKind, TipoUnidad][]).map(([kind, tipo]) => [tipo, { cantidad: f[kind].quantity, kmPorHora: f[kind].speed, capacidad: f[kind].capacity }]),
   ) as SolicitudFlota["unidades"],
 });
 

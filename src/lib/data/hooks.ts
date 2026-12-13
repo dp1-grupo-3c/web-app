@@ -731,8 +731,12 @@ export function useOperacionFleet(): FleetSettings | null {
   return useMemo(() => {
     if (!vista || !operacion.enCurso(vista)) return null;
     const kinds: VehicleKind[] = ["auto", "moto", "bicicleta"];
-    const out = Object.fromEntries(kinds.map((k, i) => [k, { quantity: 0, speed: vista.parametros.velocidadKmH[i] ?? 0 }])) as FleetSettings;
-    for (const u of vista.instantanea.unidades) out[vistaUnidadToVehicle(u).kind].quantity++;
+    const out = Object.fromEntries(kinds.map((k, i) => [k, { quantity: 0, speed: vista.parametros.velocidadKmH[i] ?? 0, capacity: FLEET_DEFAULTS[k].capacity }])) as FleetSettings;
+    for (const u of vista.instantanea.unidades) {
+      const kind = vistaUnidadToVehicle(u).kind;
+      out[kind].quantity++;
+      out[kind].capacity = u.capacidad;
+    }
     return out;
   }, [vista]);
 }

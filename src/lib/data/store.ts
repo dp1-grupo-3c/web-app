@@ -557,7 +557,8 @@ export async function guardarAverias(d: BreakdownDurations): Promise<Result> {
 export async function guardarFlota(next: FleetSettings, prev: FleetSettings): Promise<Result> {
   const kinds = Object.keys(TIPO_POR_KIND) as VehicleKind[];
   const speeds = kinds.filter((k) => next[k].speed !== prev[k].speed);
-  const quantities = kinds.some((k) => next[k].quantity !== prev[k].quantity);
+  // Cantidad y capacidad viajan juntas en PUT /parametros/flota.
+  const quantities = kinds.some((k) => next[k].quantity !== prev[k].quantity || next[k].capacity !== prev[k].capacity);
   try {
     for (const k of speeds) set({ parametros: await api.cambiarVelocidad(TIPO_POR_KIND[k], next[k].speed) });
   } catch (e) {
@@ -572,6 +573,6 @@ export async function guardarFlota(next: FleetSettings, prev: FleetSettings): Pr
     // TODO(backend): 404/405 = PUT /parametros/flota aún no existe.
     const pendiente = e instanceof ErrorServicio && (e.codigo === 404 || e.codigo === 405);
     const motivo = pendiente ? "el cambio de cantidad aún no está disponible en el servidor." : msg(e);
-    return { ok: false, message: speeds.length ? `Guardamos las velocidades, pero no la cantidad: ${motivo}` : `No se guardó la cantidad: ${motivo}` };
+    return { ok: false, message: speeds.length ? `Guardamos las velocidades, pero no la cantidad ni la capacidad: ${motivo}` : `No se guardó la cantidad ni la capacidad: ${motivo}` };
   }
 }

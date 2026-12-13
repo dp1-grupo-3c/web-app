@@ -1,4 +1,4 @@
-import { Airplay, Building2, Calendar, ChevronRight, Clock, FlaskConical, Sun } from "lucide-react";
+import { Airplay, Building2, Calendar, ChevronRight, ClipboardList, Clock, FlaskConical, Sun, Users } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { AccessHeading, AccessShell } from "@/components/access/AccessShell";
@@ -16,13 +16,20 @@ export default function OperationsMenuPage() {
         <span aria-current="page" className="text-white">Operaciones</span>
       </nav>
       <AccessHeading eyebrow="Operaciones" title="¿Qué quieres hacer hoy?" subtitle="Monitorea la operación en vivo o pon a prueba la capacidad de la flota con una simulación." />
-      <div className="mt-11 grid gap-6 lg:grid-cols-3">
+      <div className="mt-11 grid gap-6 md:grid-cols-2 xl:grid-cols-4">
         <OptionCard
           href="/operaciones/diarias"
           icon={<Sun className="size-7" aria-hidden />}
           title="Operaciones diarias"
           description="Monitorea en vivo la flota, los pedidos y los almacenes."
           meta={<Badge tone="ok"><span className="size-1.5 rounded-full bg-success" />En vivo</Badge>}
+        />
+        <OptionCard
+          href="/operaciones/registro"
+          icon={<ClipboardList className="size-7" aria-hidden />}
+          title="Registro de pedidos"
+          description="Registra pedidos en la operación en curso, uno a uno o con un archivo."
+          meta={<Badge><Users className="size-3" aria-hidden /> Para operarios</Badge>}
         />
         <OptionCard
           href="/simulacion/5-dias"
